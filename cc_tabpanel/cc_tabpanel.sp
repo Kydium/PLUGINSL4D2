@@ -13,7 +13,7 @@
 #include <sourcemod>
 #include <sdktools>
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 
 #define TEAM_SURVIVOR 2
 #define TEAM_INFECTED 3
@@ -52,7 +52,9 @@ bool g_bErrorArchivo = false;
 // Buffers globales para no cargar la pila del plugin
 char g_sSurv[4096];
 char g_sInf[4096];
-char g_sOut[10240];
+char g_sTabS[4096];   // datos estructurados (numeros) para el widget HTML
+char g_sTabI[4096];
+char g_sOut[20480];
 
 static const char g_sClases[][] =
 {
@@ -270,6 +272,8 @@ bool EscribirJSON()
 {
 	g_sSurv[0] = '\0';
 	g_sInf[0]  = '\0';
+	g_sTabS[0] = '\0';
+	g_sTabI[0] = '\0';
 
 	bool bPrimeroS = true;
 	bool bPrimeroI = true;
@@ -333,9 +337,12 @@ bool EscribirJSON()
 		strcopy(sTitI, sizeof(sTitI), "Infectados");
 	}
 
+	// l4d2_tab: todo en numeros para el widget HTML con diseño
+	// ("value" va solo para que un widget "Valor empujado" con esta clave muestre algo)
 	Format(g_sOut, sizeof(g_sOut),
-		"{\"ts\":%d,\"widgets\":{\"l4d2_info\":%s,\"l4d2_surv\":{\"title\":\"%s\",\"items\":[%s]},\"l4d2_inf\":{\"title\":\"%s\",\"items\":[%s]}}}",
-		GetTime(), sInfo, sTitS, g_sSurv, sTitI, g_sInf);
+		"{\"ts\":%d,\"widgets\":{\"l4d2_info\":%s,\"l4d2_surv\":{\"title\":\"%s\",\"items\":[%s]},\"l4d2_inf\":{\"title\":\"%s\",\"items\":[%s]},\"l4d2_tab\":{\"value\":\"%s\",\"title\":\"%s\",\"map\":\"%s\",\"vs\":%d,\"ss\":%d,\"si\":%d,\"spec\":%d,\"surv\":[%s],\"inf\":[%s]}}}",
+		GetTime(), sInfo, sTitS, g_sSurv, sTitI, g_sInf,
+		sMapaEsc, sTituloEsc, sMapaEsc, bVersus ? 1 : 0, scoreS, scoreI, nSpec, g_sTabS, g_sTabI);
 
 	File f = OpenFile(g_sPath, "w");
 	if (f == null)
@@ -355,38 +362,59 @@ bool EscribirJSON()
 
 void AgregarSobreviviente(int client, bool bot, bool primero)
 {
-	char sLabel[320], sValue[128], sLevel[8];
+	char sLabel[320], sValue[128], sLevel[8], sEstado[8];
 	ArmarEtiqueta(client, bot, sLabel, sizeof(sLabel));
+
+	int hpPerm = 0, hpTemp = 0;
 
 	if (!IsPlayerAlive(client))
 	{
 		strcopy(sValue, sizeof(sValue), "Muerto");
 		strcopy(sLevel, sizeof(sLevel), "error");
+		strcopy(sEstado, sizeof(sEstado), "dead");
 	}
 	else if (GetEntProp(client, Prop_Send, "m_isHangingFromLedge") != 0)
 	{
+		hpPerm = GetClientHealth(client);
 		strcopy(sValue, sizeof(sValue), "Colgado");
 		strcopy(sLevel, sizeof(sLevel), "error");
+		strcopy(sEstado, sizeof(sEstado), "ledge");
 	}
 	else if (GetEntProp(client, Prop_Send, "m_isIncapacitated") != 0)
 	{
-		Format(sValue, sizeof(sValue), "Incap %d hp", GetClientHealth(client));
+		hpPerm = GetClientHealth(client);
+		Format(sValue, sizeof(sValue), "Incap %d hp", hpPerm);
 		strcopy(sLevel, sizeof(sLevel), "error");
+		strcopy(sEstado, sizeof(sEstado), "incap");
 	}
 	else
 	{
-		int hp = GetClientHealth(client) + VidaTemporal(client);
-		if (hp > 100) hp = 100;
+		hpPerm = GetClientHealth(client);
+		hpTemp = VidaTemporal(client);
+		if (hpPerm + hpTemp > 100) hpTemp = 100 - hpPerm;
+		if (hpTemp < 0) hpTemp = 0;
+		int hp = hpPerm + hpTemp;
 		Format(sValue, sizeof(sValue), "%d hp", hp);
 		if (hp >= 40)      strcopy(sLevel, sizeof(sLevel), "ok");
 		else if (hp >= 25) strcopy(sLevel, sizeof(sLevel), "warn");
 		else               strcopy(sLevel, sizeof(sLevel), "error");
+		strcopy(sEstado, sizeof(sEstado), "ok");
 	}
 
 	if (g_cvKills.BoolValue)
 		Format(sValue, sizeof(sValue), "%s | %d SI | %d CI", sValue, g_iKillsSI[client], g_iKillsCI[client]);
 
 	AgregarItem(g_sSurv, sizeof(g_sSurv), primero, sLabel, sValue, sLevel);
+
+	// Version en numeros
+	char sNom[MAX_NAME_LENGTH * 2 + 1], sDato[512];
+	NombreEscapado(client, sNom, sizeof(sNom));
+	Format(sDato, sizeof(sDato),
+		"%s{\"n\":\"%s\",\"b\":%d,\"m\":%d,\"hp\":%d,\"t\":%d,\"st\":\"%s\",\"si\":%d,\"ci\":%d}",
+		primero ? "" : ",", sNom, bot ? 1 : 0, ValorMMR(client, bot), hpPerm, hpTemp, sEstado,
+		g_cvKills.BoolValue ? g_iKillsSI[client] : -1, g_cvKills.BoolValue ? g_iKillsCI[client] : -1);
+	if (strlen(g_sTabS) + strlen(sDato) < sizeof(g_sTabS))
+		StrCat(g_sTabS, sizeof(g_sTabS), sDato);
 }
 
 void AgregarInfectado(int client, bool bot, bool primero)
@@ -401,23 +429,55 @@ void AgregarInfectado(int client, bool bot, bool primero)
 	else
 		strcopy(sClase, sizeof(sClase), "Infectado");
 
+	char sEstado[8];
+	int hp = 0, hpMax = 0;
+
 	if (!IsPlayerAlive(client))
 	{
 		strcopy(sValue, sizeof(sValue), "Esperando spawn");
 		sLevel[0] = '\0';
+		strcopy(sEstado, sizeof(sEstado), "dead");
 	}
 	else if (GetEntProp(client, Prop_Send, "m_isGhost") != 0)
 	{
 		Format(sValue, sizeof(sValue), "%s (fantasma)", sClase);
 		strcopy(sLevel, sizeof(sLevel), "warn");
+		strcopy(sEstado, sizeof(sEstado), "ghost");
 	}
 	else
 	{
-		Format(sValue, sizeof(sValue), "%s | %d hp", sClase, GetClientHealth(client));
+		hp    = GetClientHealth(client);
+		hpMax = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+		Format(sValue, sizeof(sValue), "%s | %d hp", sClase, hp);
 		strcopy(sLevel, sizeof(sLevel), "ok");
+		strcopy(sEstado, sizeof(sEstado), "alive");
 	}
 
 	AgregarItem(g_sInf, sizeof(g_sInf), primero, sLabel, sValue, sLevel);
+
+	// Version en numeros
+	char sNom[MAX_NAME_LENGTH * 2 + 1], sDato[512];
+	NombreEscapado(client, sNom, sizeof(sNom));
+	Format(sDato, sizeof(sDato),
+		"%s{\"n\":\"%s\",\"b\":%d,\"m\":%d,\"z\":%d,\"c\":\"%s\",\"hp\":%d,\"mx\":%d,\"st\":\"%s\"}",
+		primero ? "" : ",", sNom, bot ? 1 : 0, ValorMMR(client, bot), zc, sClase, hp, hpMax, sEstado);
+	if (strlen(g_sTabI) + strlen(sDato) < sizeof(g_sTabI))
+		StrCat(g_sTabI, sizeof(g_sTabI), sDato);
+}
+
+void NombreEscapado(int client, char[] sOut, int maxlen)
+{
+	char sName[MAX_NAME_LENGTH];
+	GetClientName(client, sName, sizeof(sName));
+	JsonEscape(sName, sOut, maxlen);
+}
+
+// -2 = no mostrar (bot o MMR desactivado), -1 = sin registro (nuevo)
+int ValorMMR(int client, bool bot)
+{
+	if (bot || !g_cvMMR.BoolValue)
+		return -2;
+	return g_bMMR[client] ? g_iMMR[client] : -1;
 }
 
 void ArmarEtiqueta(int client, bool bot, char[] sLabel, int maxlen)
