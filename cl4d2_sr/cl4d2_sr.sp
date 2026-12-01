@@ -26,7 +26,9 @@
  * Opciones v32 (cfg/sourcemod/l4d2_sr_system.cfg):
  *   sm_sr_castigo_salida  20   SR extra que pierde el que se va (ademas de la derrota)
  *   sm_sr_abandono_pct    50   % de una victoria para el equipo que se quedo
- *   sm_sr_abandono_espera 180  segundos sin nadie para declarar abandono
+ *   sm_sr_abandono_espera 60   segundos sin nadie para declarar abandono
+ *   (v32.2.0: aviso en el chat con cuenta regresiva y, si el mapa se cierra con un
+ *    equipo vacio hace 30 s o mas, el abandono se cuenta igual)
  *   sm_sr_min_mitades     1    mitades minimas para contar
  *   sm_sr_motd            1    motd.txt: 1 = abre la pagina de sm_sr_motd_url (diseño completo)
  *                              2 = version liviana desde data/sr_motd_template.html, 0 = no tocar
@@ -48,7 +50,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.1.0"
+#define PLUGIN_VERSION  "32.2.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -216,7 +218,7 @@ public void OnPluginStart()
 
     g_cvCastigoSalida  = CreateConVar("sm_sr_castigo_salida",  "20",  "SR extra que pierde el que se sale y no vuelve (ademas de la derrota)", FCVAR_NOTIFY, true, 0.0, true, 500.0);
     g_cvAbandonoPct    = CreateConVar("sm_sr_abandono_pct",    "50",  "Porcentaje de una victoria normal que gana el equipo que se quedo si el otro abandona", FCVAR_NOTIFY, true, 0.0, true, 100.0);
-    g_cvAbandonoEspera = CreateConVar("sm_sr_abandono_espera", "180", "Segundos que un equipo debe estar sin nadie para declarar abandono", FCVAR_NOTIFY, true, 30.0, true, 1800.0);
+    g_cvAbandonoEspera = CreateConVar("sm_sr_abandono_espera", "60",  "Segundos que un equipo debe estar sin nadie para declarar abandono", FCVAR_NOTIFY, true, 30.0, true, 1800.0);
     g_cvMinMitades     = CreateConVar("sm_sr_min_mitades",     "1",   "Mitades minimas jugadas para contar en la campaña (y para el castigo por salida)", FCVAR_NOTIFY, true, 1.0, true, 20.0);
 
     g_cvRendirseDif   = CreateConVar("sm_sr_rendirse_dif",   "500", "Puntos que un equipo debe ir perdiendo para que le salga sola la votacion de rendirse al empezar un capitulo (0 = nunca)", FCVAR_NOTIFY, true, 0.0, true, 10000.0);
@@ -266,6 +268,30 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+    // Si el mapa se cierra (cambio de mapa o se apaga el servidor) con un equipo que ya
+    // lleva 30 s o mas sin nadie, el abandono cuenta igual: no se pierde la victoria
+    // porque el host cerro el juego antes de que termine la cuenta regresiva.
+    if (g_cvEnabled.BoolValue && !g_bCampaniaCerrada && g_iMitadesTotales >= 1)
+    {
+        for (int e = 0; e < 2; e++)
+        {
+            if (g_iSegVacio[e] >= 30 && g_iSegVacio[1 - e] == 0)
+            {
+                int iScores[2];
+                L4D2_GetVersusCampaignScores(iScores);
+                LogMessage("[SR] ABANDONO al cerrar el mapa: el equipo %s llevaba %d s sin nadie. Gana el equipo %s.",
+                    e == 0 ? "A" : "B", g_iSegVacio[e], e == 0 ? "B" : "A");
+                ProcesarResultado(1 - e, e, iScores);
+                // la pagina se genera ya (el timer normal no alcanzaria si se apaga el servidor)
+                if (g_cvWebScript.BoolValue && g_DB != null)
+                {
+                    char sInfo[PLATFORM_MAX_PATH + 64];
+                    if (GenerarWeb(sInfo, sizeof(sInfo))) LogMessage("[SR] Web: %s", sInfo);
+                }
+                break;
+            }
+        }
+    }
     // Los timers con TIMER_FLAG_NO_MAPCHANGE se borran solos: solo limpiar handles
     g_hRotar = null;
     for (int i = 1; i <= MaxClients; i++) g_hHudTimer[i] = null;
@@ -592,12 +618,19 @@ public Action Timer_Vigilar(Handle timer)
             if (g_iSegVacio[e] == 0)
                 LogMessage("[SR] Equipo %s sin jugadores. Si nadie vuelve en %d s: victoria por abandono del equipo %s.",
                     e == 0 ? "A" : "B", g_cvAbandonoEspera.IntValue, e == 0 ? "B" : "A");
+            // aviso en el chat: al detectarlo y cada 15 s (cuenta regresiva)
+            int iFalta = g_cvAbandonoEspera.IntValue - g_iSegVacio[e];
+            if (iFalta > 0 && (g_iSegVacio[e] == 0 || g_iSegVacio[e] % 15 == 0))
+                PrintToChatAll("\x04[ClubCampestre]\x01 El otro equipo se fue. Si nadie vuelve en \x05%d s\x01, ganan por \x04abandono\x01. No cierren el juego.", iFalta);
             g_iSegVacio[e] += 5;
         }
         else
         {
             if (g_iSegVacio[e] > 0)
+            {
                 LogMessage("[SR] Equipo %s volvio a tener jugadores: se cancela el abandono.", e == 0 ? "A" : "B");
+                PrintToChatAll("\x04[ClubCampestre]\x01 Volvio alguien del otro equipo: se cancela la victoria por abandono.");
+            }
             g_iSegVacio[e] = 0;
         }
     }
