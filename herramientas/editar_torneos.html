@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Editar torneos - ClubCampestre</title>
+<!-- Editor de los brackets. Se abre con doble clic (en Chrome o Edge), no se sube a la web. -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#2b2a27;color:#eeeae0;font-family:"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.4}
+.w{max-width:1000px;margin:0 auto;padding:20px 24px 70px}
+h1{font-size:26px;font-weight:700;margin:0;letter-spacing:.5px}
+.sub{font-size:13px;color:#a9a497;margin:4px 0 14px}
+.caja{border:1px solid #4a4842;border-radius:8px;padding:14px 18px;margin:12px 0;background:#353430}
+h2{font-size:16px;font-weight:700;margin:0 0 8px;letter-spacing:.5px;color:#fff}
+label{font-size:12px;font-weight:600;color:#a9a497;display:block;margin-top:8px;text-transform:uppercase;letter-spacing:.5px}
+input,select,textarea{font-family:inherit;font-size:14px;color:#f4f1e8;background:#24231f;border:1px solid #57544c;border-radius:5px;padding:5px 8px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#d9c48a}
+input::placeholder,textarea::placeholder{color:#77736a}
+select option{background:#24231f}
+input.pt{width:64px;text-align:center}
+input.tx{width:210px}
+input.lg{width:100%}
+.fila{display:flex;gap:8px;align-items:center;margin:5px 0;flex-wrap:wrap}
+.vs{font-size:12px;color:#8c887d}
+.chico{font-size:13px;color:#a9a497}
+button{font-family:inherit;font-size:14px;font-weight:700;color:#24231f;background:#e9dfc2;border:0;border-radius:5px;padding:8px 16px;cursor:pointer}
+button:hover{background:#fff}
+button.sec{background:transparent;color:#eeeae0;border:1px solid #6b685f;padding:6px 12px;font-weight:600;font-size:13px}
+button.sec:hover{border-color:#e9dfc2}
+button.x{background:transparent;color:#a9a497;border:0;font-size:18px;padding:0 6px}
+.tabs{margin:10px 0 0}
+.tabs button{margin-right:8px}
+.tabs button.off{background:transparent;color:#eeeae0;border:1px solid #6b685f}
+#estado{font-size:15px;margin:10px 0;min-height:22px}
+.ok{color:#a8e08f}.mal{color:#ff9f8c}
+.oculto{display:none}
+.num{display:inline-block;width:22px;color:#8c887d;font-size:12px;text-align:right}
+.barra{position:sticky;bottom:0;background:#2b2a27;padding:12px 0;margin-top:14px;border-top:1px solid #4a4842}
+</style>
+</head>
+<body><div class="w">
+<h1>EDITAR TORNEOS</h1>
+<div class="sub">CAMBIA NOMBRES Y PUNTAJES &middot; GUARDAR &middot; EL WATCHER LO SUBE SOLO A LA WEB</div>
+
+<div class="caja" id="paso1">
+  <h2>1. ELEGIR LA CARPETA</h2>
+  <div>La primera vez elige la carpeta <b>data</b> de SourceMod:</div>
+  <div class="chico">E:\Steam\steamapps\common\Left 4 Dead 2\left4dead2\addons\sourcemod\data</div>
+  <div style="margin-top:10px"><button onclick="elegir()">ELEGIR CARPETA DATA</button> <button class="sec oculto" id="bReabrir" onclick="reabrir()">USAR LA DE LA VEZ PASADA</button></div>
+</div>
+
+<div id="estado"></div>
+
+<div id="editor" class="oculto">
+  <div class="tabs"><button id="tE" onclick="tab('E')">ELIMINATORIA</button><button id="tL" class="off" onclick="tab('L')">LIGA</button></div>
+
+  <!-- ===== ELIMINATORIA ===== -->
+  <div id="pE">
+    <div class="caja">
+      <h2>TEXTOS</h2>
+      <label>Titulo</label><input class="lg" id="e_titulo">
+      <label>Nota (al lado del titulo)</label><input class="lg" id="e_nota">
+      <label>Descripcion</label><input class="lg" id="e_desc">
+    </div>
+    <div class="caja">
+      <h2>EQUIPOS</h2>
+      <div class="fila"><label style="margin:0">Cantidad de equipos</label>
+        <select id="e_cant" onchange="cambiarCantidad()"><option>4</option><option>8</option><option>16</option><option>32</option></select>
+        <span class="chico">El bracket se acomoda solo en la pagina.</span></div>
+      <label>Lista de equipos (uno por linea, opcional)</label>
+      <textarea id="e_equipos" rows="4" style="width:100%" placeholder="Escribe los equipos aqui y dale ARMAR CRUCES, o llenalos directo en la primera ronda"></textarea>
+      <div class="fila" style="margin-top:8px"><button class="sec" onclick="armarCruces(false)">ARMAR CRUCES EN ORDEN</button><button class="sec" onclick="armarCruces(true)">ARMAR CRUCES AL AZAR</button>
+        <span class="chico">Si faltan equipos se rellena con BYE (el rival pasa directo).</span></div>
+    </div>
+    <div id="e_rondas"></div>
+    <div class="caja"><label style="margin-top:0">Campeon (vacio = el ganador de la final)</label><input class="tx" id="e_campeon"></div>
+  </div>
+
+  <!-- ===== LIGA ===== -->
+  <div id="pL" class="oculto">
+    <div class="caja">
+      <h2>TEXTOS</h2>
+      <label>TITULO</label><input class="lg" id="l_titulo">
+      <label>NOTA (al lado del titulo)</label><input class="lg" id="l_nota">
+      <label>DESCRIPCION</label><input class="lg" id="l_desc">
+      <label>NOTA DE ABAJO (debajo de la tabla)</label><input class="lg" id="l_abajo">
+    </div>
+    <div class="caja">
+      <h2>REGLAS</h2>
+      <div class="fila">
+        <div><label>PTS VICTORIA</label><input class="pt" id="l_pv" type="number"></div>
+        <div><label>PTS EMPATE</label><input class="pt" id="l_pe" type="number"></div>
+        <div><label>PTS DERROTA</label><input class="pt" id="l_pd" type="number"></div>
+        <div><label>PASAN A LA FINAL</label><input class="pt" id="l_pasan" type="number" min="0"></div>
+        <div><label>SE CUENTAN EN</label><input id="l_sets" style="width:130px" placeholder="Mapas"></div>
+      </div>
+      <label>COLUMNAS DE LA TABLA</label>
+      <div class="fila" id="l_cols"></div>
+    </div>
+    <div class="caja"><h2>EQUIPOS</h2><div class="chico">Uno por linea.</div><textarea id="l_equipos" rows="5" style="width:100%" onchange="refrescarSelects()"></textarea>
+      <div style="margin-top:8px"><button class="sec" onclick="generarRR()">ARMAR TODOS CONTRA TODOS</button> <span class="chico">Crea las rondas con todos los cruces (borra las rondas que tengas).</span></div>
+    </div>
+    <div class="caja"><h2>RONDAS</h2><div class="chico">Deja el resultado vacio si todavia no se juega. La tabla se calcula sola.</div>
+      <div id="l_rondas"></div><button class="sec" onclick="agregarRonda()">+ AGREGAR RONDA</button></div>
+  </div>
+
+  <div class="barra"><button onclick="guardar()">GUARDAR</button> <span class="chico">Se guarda en sr_web (plantilla) y sr_web_out (lo que sube el watcher).</span></div>
+</div>
+</div>
+
+<script>
+var dirData=null, ARCHIVO="index.html", D={E:null,L:null}, actual="E";
+function rx(v){return new RegExp("/\\*DATOS\\*/var "+v+"=([\\s\\S]*?);/\\*FIN DATOS\\*/");}
+
+function $(id){return document.getElementById(id);}
+function estado(t,cl){var e=$("estado");e.textContent=t;e.className=cl||"";}
+function esc(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");}
+
+// ---- guardar la carpeta elegida para la proxima vez ----
+function idb(){return new Promise(function(ok,mal){var r=indexedDB.open("editorTorneos",1);r.onupgradeneeded=function(){r.result.createObjectStore("h");};r.onsuccess=function(){ok(r.result);};r.onerror=function(){mal(r.error);};});}
+function idbSet(v){return idb().then(function(db){return new Promise(function(ok){var t=db.transaction("h","readwrite");t.objectStore("h").put(v,"data");t.oncomplete=ok;});});}
+function idbGet(){return idb().then(function(db){return new Promise(function(ok){var r=db.transaction("h").objectStore("h").get("data");r.onsuccess=function(){ok(r.result);};r.onerror=function(){ok(null);};});});}
+
+if(!window.showDirectoryPicker){
+  estado("Este navegador no deja guardar archivos. Abre este archivo con Google Chrome o Microsoft Edge.","mal");
+}else{
+  idbGet().then(function(h){if(h){window._previo=h;$("bReabrir").className="sec";}}).catch(function(){});
+}
+
+function elegir(){
+  window.showDirectoryPicker({mode:"readwrite"}).then(function(h){dirData=h;idbSet(h).catch(function(){});return cargar();})
+  .catch(function(e){if(e&&e.name!=="AbortError")estado("No se pudo abrir la carpeta: "+e.message,"mal");});
+}
+function reabrir(){
+  var h=window._previo;if(!h)return elegir();
+  h.requestPermission({mode:"readwrite"}).then(function(p){if(p==="granted"){dirData=h;return cargar();}estado("No diste permiso a la carpeta.","mal");});
+}
+
+function sub(dir,nombre,crear){return dir.getDirectoryHandle(nombre,{create:!!crear});}
+function leer(dir,nombre){return dir.getFileHandle(nombre).then(function(f){return f.getFile();}).then(function(f){return f.text();});}
+function escribir(dir,nombre,texto){return dir.getFileHandle(nombre).then(function(f){return f.createWritable();}).then(function(w){return w.write(texto).then(function(){return w.close();});});}
+
+function cargar(){
+  estado("Leyendo...");
+  return sub(dirData,"sr_web").then(function(web){
+    return leer(web,ARCHIVO);
+  }).then(function(t){
+    var m1=rx("TORNEO").exec(t),m2=rx("LIGA").exec(t);
+    if(!m1||!m2)throw new Error("la plantilla no tiene los bloques de DATOS");
+    D.E=JSON.parse(m1[1]);D.L=JSON.parse(m2[1]);
+    pintarE();pintarL();
+    $("paso1").className="caja oculto";$("editor").className="";
+    estado("Listo. Cambia lo que quieras y dale GUARDAR.","ok");
+  }).catch(function(e){
+    estado("No encontre sr_web dentro de esa carpeta. Elige la carpeta data de SourceMod. ("+e.message+")","mal");
+  });
+}
+
+function tab(t){actual=t;$("pE").className=t=="E"?"":"oculto";$("pL").className=t=="L"?"":"oculto";$("tE").className=t=="E"?"":"off";$("tL").className=t=="L"?"":"off";}
+
+// ---------- ELIMINATORIA ----------
+var NOMR=["FINAL","SEMIFINAL","CUARTOS","OCTAVOS","16AVOS","32AVOS"];
+function vacioP(){return ["","","","",""];}
+function rondasVacias(n){var R=[],c=n/2;while(c>=1){var f=[];for(var k=0;k<c;k++)f.push(vacioP());R.push(f);c/=2;}return R;}
+function rondasDe(T){
+  var R=T.rondas;
+  if(!R||!R.length)R=[T.cuartos||[],T.semis||[],[T.final||vacioP()]];
+  var n=1;while(n<(R[0]||[]).length*2)n*=2;if(n<4)n=4;
+  var V=rondasVacias(n);
+  V.forEach(function(f,r){f.forEach(function(p,k){var o=(R[r]||[])[k];if(o){for(var i=0;i<5;i++)p[i]=o[i]==null?"":o[i];}});});
+  return V;
+}
+var RE=[];
+function filaE(r,k,p){
+  var auto=r>0,ph=auto?"(sale solo)":"equipo";
+  return '<div class="fila pe"><span class="num">'+(k+1)+'</span><input class="tx" value="'+esc(p[0])+'" placeholder="'+ph+'">'+
+    '<input class="pt" value="'+esc(p[1])+'" placeholder="pts"><span class="vs">vs</span>'+
+    '<input class="tx" value="'+esc(p[2])+'" placeholder="'+ph+'">'+
+    '<input class="pt" value="'+esc(p[3])+'" placeholder="pts">'+
+    '<input value="'+esc(p[4])+'" placeholder="dia/hora (si aun no se juega)" style="width:200px"></div>';
+}
+function pintarRondasE(){
+  var NR=RE.length,h="";
+  RE.forEach(function(f,r){
+    h+='<div class="caja rE"><h2>'+(NOMR[NR-1-r]||("RONDA "+(r+1)))+'</h2><div class="chico">'+
+      (r==0?"Deja el puntaje vacio si todavia no se juega. Gana el que tiene mas puntos. Escribe BYE si un equipo pasa directo."
+           :"Si dejas el equipo vacio, se pone solo el ganador de la ronda anterior.")+'</div>'+
+      f.map(function(p,k){return filaE(r,k,p);}).join("")+'</div>';});
+  $("e_rondas").innerHTML=h;
+}
+function leerRondasE(){
+  function n(v){v=String(v).trim();return v===""?"":(isNaN(parseInt(v,10))?v:parseInt(v,10));}
+  return [].map.call(document.querySelectorAll("#e_rondas .rE"),function(c){
+    return [].map.call(c.querySelectorAll(".pe"),function(f){var i=f.querySelectorAll("input");
+      return [i[0].value.trim(),n(i[1].value),i[2].value.trim(),n(i[3].value),i[4].value.trim()];});});
+}
+function pintarE(){
+  var T=D.E;
+  $("e_titulo").value=T.titulo||"";$("e_nota").value=T.nota||"";$("e_desc").value=T.descripcion||"";
+  RE=rondasDe(T);$("e_cant").value=String(RE[0].length*2);
+  $("e_equipos").value=(T.equipos||[]).join("\n");
+  pintarRondasE();
+  $("e_campeon").value=T.campeon||"";
+}
+function hayDatos(){return leerRondasE().some(function(f){return f.some(function(p){return p.join("")!=="";});});}
+function cambiarCantidad(){
+  var n=parseInt($("e_cant").value,10),viejo=leerRondasE(),V=rondasVacias(n);
+  if(viejo[0].length*2>n&&hayDatos()&&!confirm("Con menos equipos se borran los cruces que no entran. ¿Seguir?")){$("e_cant").value=String(viejo[0].length*2);return;}
+  V[0].forEach(function(p,k){var o=viejo[0][k];if(o)for(var i=0;i<5;i++)p[i]=o[i];});
+  RE=V;pintarRondasE();
+}
+function armarCruces(azar){
+  var t=$("e_equipos").value.split(/\r?\n/).map(function(s){return s.trim();}).filter(function(s){return s;});
+  if(t.length<2){estado("Escribe al menos 2 equipos en la lista.","mal");return;}
+  var n=4;while(n<t.length)n*=2;
+  if(n>32){estado("Maximo 32 equipos.","mal");return;}
+  if(hayDatos()&&!confirm("Esto reemplaza todos los cruces y resultados. ¿Seguir?"))return;
+  if(azar)mezclar(t);
+  var V=rondasVacias(n),m=n/2,byes=n-t.length,k,q=0,lugares=[];
+  /* los BYE: un equipo con BYE por partido. En orden: en los ultimos partidos. Al azar: en partidos al azar */
+  for(k=0;k<m;k++)lugares.push(k);
+  var conBye=azar?mezclar(lugares).slice(0,byes):lugares.slice(m-byes);
+  for(k=0;k<m;k++){var b=conBye.indexOf(k)>=0;V[0][k][0]=t[q++]||"";V[0][k][2]=b?"BYE":(t[q++]||"");}
+  $("e_cant").value=String(n);RE=V;pintarRondasE();
+  estado("Cruces armados para "+n+" equipos. Revisa y dale GUARDAR.","ok");
+}
+function juntarE(){
+  var T=D.E;
+  T.titulo=$("e_titulo").value;T.nota=$("e_nota").value;T.descripcion=$("e_desc").value;
+  T.equipos=$("e_equipos").value.split(/\r?\n/).map(function(s){return s.trim();}).filter(function(s){return s;});
+  T.rondas=leerRondasE();T.campeon=$("e_campeon").value.trim();
+  delete T.cuartos;delete T.semis;delete T.final;
+}
+
+// ---------- LIGA ----------
+var COLS=[["pj","PJ"],["gpe","G-P-E"],["g","G"],["p","P"],["e","E"],["sg","Ganados"],["sc","En contra"],["se","Empatados"],["dif","DIF"],["pts","PTS"]];
+function equipos(){return $("l_equipos").value.split(/\r?\n/).map(function(s){return s.trim();}).filter(function(s){return s;});}
+function opciones(sel){var h='<option value=""></option>';equipos().forEach(function(e){h+='<option'+(e===sel?' selected':'')+'>'+esc(e)+'</option>';});return h;}
+function filaPartido2(p){return '<div class="fila pm"><select>'+opciones(p[0])+'</select><input class="pt" value="'+esc(p[1])+'" placeholder="-"><span class="vs">vs</span><select>'+opciones(p[2])+'</select><input class="pt" value="'+esc(p[3])+'" placeholder="-"><input class="nf" value="'+esc(p[4]||"")+'" placeholder="dia/hora (si aun no se juega)" style="width:200px"><button class="x" title="Quitar partido" onclick="this.parentNode.remove()">&times;</button></div>';}
+function bloqueRonda(r,i){return '<div class="caja ronda" style="margin:8px 0"><div class="fila"><input class="tx rn" value="'+esc(r.nombre||("Ronda "+(i+1)))+'"><input class="rf" value="'+esc(r.fecha||"")+'" placeholder="fecha de la ronda (ej: sab 16/11 21:00)" style="width:290px"><button class="x" title="Quitar ronda" onclick="this.parentNode.parentNode.remove()">&times;</button></div><div class="partidos">'+(r.partidos||[]).map(filaPartido2).join("")+'</div><button class="sec" onclick="this.previousSibling.insertAdjacentHTML(\'beforeend\',filaPartido2([\'\',\'\',\'\',\'\']))">+ PARTIDO</button></div>';}
+function pintarL(){
+  var L=D.L,P=L.puntos||{victoria:2,empate:1,derrota:0},c=L.columnas||["gpe","sg","dif","pts"];
+  $("l_titulo").value=L.titulo||"";$("l_nota").value=L.nota||"";$("l_desc").value=L.descripcion||"";$("l_abajo").value=L.nota_abajo||"";
+  $("l_pv").value=P.victoria;$("l_pe").value=P.empate;$("l_pd").value=P.derrota;$("l_pasan").value=(L.pasan==null?1:L.pasan);$("l_sets").value=L.nombre_sets||"Mapas";
+  $("l_cols").innerHTML=COLS.map(function(k){return '<label style="display:inline;font-size:13px;margin-right:12px;text-transform:none"><input type="checkbox" value="'+k[0]+'"'+(c.indexOf(k[0])>=0?" checked":"")+'> '+k[1]+'</label>';}).join("");
+  $("l_equipos").value=(L.equipos||[]).join("\n");
+  $("l_rondas").innerHTML=(L.rondas||[]).map(bloqueRonda).join("");
+}
+function leerRondas(){
+  var out=[];
+  [].forEach.call(document.querySelectorAll("#l_rondas .ronda"),function(r){
+    var ps=[];[].forEach.call(r.querySelectorAll(".pm"),function(f){var s=f.querySelectorAll("select"),i=f.querySelectorAll("input");
+      if(!s[0].value||!s[1].value)return;var a=parseInt(i[0].value,10),b=parseInt(i[1].value,10),nf=f.querySelector(".nf").value.trim();ps.push([s[0].value,isNaN(a)?"":a,s[1].value,isNaN(b)?"":b,nf]);});
+    out.push({nombre:r.querySelector(".rn").value,fecha:r.querySelector(".rf").value.trim(),partidos:ps});});
+  return out;
+}
+function refrescarSelects(){var r=leerRondas();D.L.equipos=equipos();$("l_rondas").innerHTML=r.map(bloqueRonda).join("");}
+function agregarRonda(){var n=document.querySelectorAll("#l_rondas .ronda").length;$("l_rondas").insertAdjacentHTML("beforeend",bloqueRonda({nombre:"Ronda "+(n+1),partidos:[["","","",""]]},n));}
+function mezclar(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),x=a[i];a[i]=a[j];a[j]=x;}return a;}
+function generarRR(){
+  var t=mezclar(equipos().slice());   /* equipos en orden al azar */if(t.length<2){estado("Pon al menos 2 equipos.","mal");return;}
+  if(document.querySelectorAll("#l_rondas .pm").length&&!confirm("Esto borra las rondas actuales y arma todas de nuevo. ¿Seguir?"))return;
+  if(t.length%2)t.push("");
+  var n=t.length,rondas=[],r,i;
+  for(r=0;r<n-1;r++){var ps=[];for(i=0;i<n/2;i++){var a=t[i],b=t[n-1-i];if(a&&b)ps.push(Math.random()<.5?[a,"",b,""]:[b,"",a,""]);}rondas.push({partidos:mezclar(ps)});t.splice(1,0,t.pop());}
+  /* el orden de las rondas tambien al azar */
+  rondas=mezclar(rondas);rondas.forEach(function(rd,k){rd.nombre="Ronda "+(k+1);});
+  $("l_rondas").innerHTML=rondas.map(bloqueRonda).join("");
+  estado("Rondas armadas. Llena los resultados y dale GUARDAR.","ok");
+}
+function juntarL(){
+  var L=D.L;
+  L.titulo=$("l_titulo").value;L.nota=$("l_nota").value;L.descripcion=$("l_desc").value;L.nota_abajo=$("l_abajo").value;
+  L.puntos={victoria:parseInt($("l_pv").value,10)||0,empate:parseInt($("l_pe").value,10)||0,derrota:parseInt($("l_pd").value,10)||0};
+  L.pasan=Math.max(0,parseInt($("l_pasan").value,10)||0);L.nombre_sets=$("l_sets").value.trim()||"Mapas";
+  L.columnas=[].map.call(document.querySelectorAll("#l_cols input:checked"),function(c){return c.value;});
+  L.equipos=equipos();L.rondas=leerRondas();
+  delete L.resultados;delete L.proxima;delete L.puntos_victoria;
+}
+
+// ---------- GUARDAR ----------
+function conDatos(texto,nombreVar,obj){
+  var json=JSON.stringify(obj,null,1).replace(/<\//g,"<\\/");
+  if(!rx(nombreVar).test(texto))throw new Error("falta el bloque "+nombreVar);
+  return texto.replace(rx(nombreVar),function(){return "/*DATOS*/var "+nombreVar+"="+json+";/*FIN DATOS*/";});
+}
+function guardarEn(dir){
+  return leer(dir,ARCHIVO).then(function(t){return escribir(dir,ARCHIVO,conDatos(conDatos(t,"TORNEO",D.E),"LIGA",D.L));});
+}
+function guardar(){
+  juntarE();juntarL();
+  estado("Guardando...");
+  var trabajos=[];
+  sub(dirData,"sr_web").then(function(web){
+    trabajos.push(guardarEn(web));
+    return sub(dirData,"sr_web_out").then(function(out){
+      trabajos.push(guardarEn(out).catch(function(){}));
+    }).catch(function(){});
+  }).then(function(){return Promise.all(trabajos);})
+  .then(function(){estado("Guardado. El watcher lo sube a la web en unos segundos (recarga con Ctrl+F5 en 1-2 min).","ok");})
+  .catch(function(e){estado("No se pudo guardar: "+e.message,"mal");});
+}
+</script>
+</body>
+</html>

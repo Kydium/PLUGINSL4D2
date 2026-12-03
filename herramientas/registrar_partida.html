@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registrar partida</title>
+<style>
+*{box-sizing:border-box}
+:root{--fondo:#2b2a27;--caja:#353430;--borde:#4a4842;--txt:#eeeae0;--suave:#a9a497;--crema:#e9dfc2;--verde:#a8e08f;--rojo:#ff9f8c;--a:#7fb8ff;--b:#ffb36b}
+body{margin:0;background:var(--fondo);color:var(--txt);font-family:"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.4}
+.w{max-width:1040px;margin:0 auto;padding:20px 24px 90px}
+h1{font-size:26px;margin:0}
+.sub{font-size:13px;color:var(--suave);margin:4px 0 14px}
+.caja{border:1px solid var(--borde);border-radius:8px;padding:14px 18px;margin:12px 0;background:var(--caja)}
+h2{font-size:16px;margin:0 0 10px;letter-spacing:.5px}
+label{font-size:12px;font-weight:600;color:var(--suave);text-transform:uppercase;letter-spacing:.5px}
+input,select{font-family:inherit;font-size:14px;color:#f4f1e8;background:#24231f;border:1px solid #57544c;border-radius:5px;padding:6px 9px;outline:none}
+input:focus,select:focus{border-color:#d9c48a}
+button{font-family:inherit;font-size:14px;font-weight:700;color:#24231f;background:var(--crema);border:0;border-radius:5px;padding:8px 16px;cursor:pointer}
+button:hover{background:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.sec{background:transparent;color:var(--txt);border:1px solid #6b685f;font-weight:600;padding:6px 12px}
+.fila{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+.campo{display:flex;flex-direction:column;gap:4px}
+.equipos{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.equipos{grid-template-columns:1fr}}
+.eq{border:1px solid var(--borde);border-radius:8px;padding:12px;background:#2f2e2a;position:relative}
+.eq h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.eq.A h3 span.n{color:var(--a)}.eq.B h3 span.n{color:var(--b)}
+.prom{font-size:12px;color:var(--suave);font-weight:400}
+.buscar{position:relative}
+.buscar input{width:100%}
+.lista{position:absolute;left:0;right:0;top:100%;z-index:5;background:#1f1e1b;border:1px solid #57544c;border-radius:0 0 6px 6px;max-height:260px;overflow:auto;display:none}
+.lista div{padding:6px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.lista div:hover,.lista div.sel{background:#3a3934}
+.lista .sr{color:var(--suave);font-size:13px;white-space:nowrap}
+.lista .nuevo{color:var(--crema);border-top:1px solid #3a3934}
+.jug{display:flex;align-items:center;justify-content:space-between;background:#24231f;border:1px solid #3d3b36;border-radius:6px;padding:6px 10px;margin-top:6px}
+.jug .nm{font-weight:600}
+.jug .info{color:var(--suave);font-size:12px}
+.jug button{background:transparent;color:var(--suave);font-size:18px;padding:0 4px}
+.ganador{display:flex;gap:8px;flex-wrap:wrap}
+.ganador label{cursor:pointer;text-transform:none;font-size:14px;color:var(--txt);border:1px solid #57544c;border-radius:6px;padding:7px 14px;letter-spacing:0}
+.ganador input{display:none}
+.ganador label.on{background:var(--crema);color:#24231f;border-color:var(--crema)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--suave);font-weight:600;text-transform:uppercase;padding:4px 8px;border-bottom:1px solid var(--borde)}
+td{padding:6px 8px;border-bottom:1px solid #3a3934}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.up{color:var(--verde);font-weight:700}.dn{color:var(--rojo);font-weight:700}
+.tA{color:var(--a);font-weight:700}.tB{color:var(--b);font-weight:700}
+#estado{min-height:22px;margin:8px 0}
+.ok{color:var(--verde)}.mal{color:var(--rojo)}
+.aviso{border-left:3px solid var(--rojo);padding:8px 12px;background:#3a2f2b;border-radius:4px;font-size:14px}
+.chico{font-size:13px;color:var(--suave)}
+.oculto{display:none}
+.barra{position:sticky;bottom:0;background:var(--fondo);padding:12px 0;border-top:1px solid var(--borde);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+details summary{cursor:pointer;color:var(--suave);font-size:13px}
+</style></head><body><div class="w">
+<h1>Registrar partida</h1>
+<div class="sub">Suma o resta SR por una partida jugada en cualquier servidor. Usa la misma fórmula que el plugin.</div>
+
+<div class="caja" id="paso1">
+  <h2>1. ELIGE LA CARPETA</h2>
+  <div class="chico" style="margin-bottom:10px">Elige la carpeta <b>data</b> de SourceMod:<br>
+  <code>E:\Steam\steamapps\common\Left 4 Dead 2\left4dead2\addons\sourcemod\data</code><br>
+  Es la misma que usa el editor de torneos.</div>
+  <button onclick="elegir()">ELEGIR CARPETA data</button>
+  <button class="sec oculto" id="bReabrir" onclick="reabrir()">USAR LA DE LA ÚLTIMA VEZ</button>
+</div>
+<div id="estado"></div>
+
+<div id="app" class="oculto">
+  <div class="caja">
+    <div class="aviso"><b>Cierra el juego y el servidor antes de registrar.</b> Si el servidor está abierto, el plugin podría pisar los cambios. Antes de guardar se hace una copia de respaldo de la base de datos.</div>
+  </div>
+
+  <div class="caja">
+    <h2>2. LA PARTIDA</h2>
+    <div class="fila">
+      <div class="campo"><label>Modo</label><select id="modo" onchange="cambioModo()"><option value="4v4">4v4 (o 2v2, 3v3)</option><option value="1v1">1v1</option></select></div>
+      <div class="campo"><label>Fecha</label><input type="datetime-local" id="fecha"></div>
+      <div class="campo" style="flex:1;min-width:200px"><label>Mapa o nota</label><input id="mapa" placeholder="ej: Dark Carnival en el server de Juan"></div>
+    </div>
+    <div class="fila" style="margin-top:12px">
+      <div class="campo"><label>¿Quién ganó?</label>
+        <div class="ganador" id="ganador">
+          <label data-v="A"><input type="radio" name="g" value="A">Equipo A</label>
+          <label data-v="B"><input type="radio" name="g" value="B">Equipo B</label>
+          <label data-v="E"><input type="radio" name="g" value="E">Empate</label>
+        </div></div>
+      <div class="campo"><label>Puntos A</label><input id="ptsA" type="number" min="0" style="width:100px" placeholder="opcional"></div>
+      <div class="campo"><label>Puntos B</label><input id="ptsB" type="number" min="0" style="width:100px" placeholder="opcional"></div>
+    </div>
+    <details style="margin-top:12px"><summary>Ajustes avanzados</summary>
+      <div class="fila" style="margin-top:8px">
+        <div class="campo"><label>Factor K</label><input id="kf" type="number" value="80" style="width:90px"></div>
+        <div class="campo"><label>Vale (% de una partida normal)</label><input id="pct" type="number" value="100" min="1" max="100" style="width:90px"></div>
+        <div class="campo"><label>Partidas mínimas para el Top 10</label><input id="topmin" type="number" value="3" min="1" style="width:90px"></div>
+      </div>
+      <div class="chico" style="margin-top:6px">Iguales a los del plugin (<code>sm_sr_k</code>, <code>sm_sr_top_min_partidas</code>). Cámbialos solo si los cambiaste en el cfg.</div>
+    </details>
+  </div>
+
+  <div class="caja">
+    <h2>3. LOS EQUIPOS</h2>
+    <div class="equipos">
+      <div class="eq A"><h3><span class="n">EQUIPO A</span><span class="prom" id="promA"></span></h3>
+        <div class="buscar"><input id="qA" placeholder="Escribe un nombre..." autocomplete="off"><div class="lista" id="lA"></div></div>
+        <div id="jA"></div></div>
+      <div class="eq B"><h3><span class="n">EQUIPO B</span><span class="prom" id="promB"></span></h3>
+        <div class="buscar"><input id="qB" placeholder="Escribe un nombre..." autocomplete="off"><div class="lista" id="lB"></div></div>
+        <div id="jB"></div></div>
+    </div>
+    <div class="chico" style="margin-top:8px">Si alguien no está en la lista, escribe su nombre y elige <b>“Agregar como jugador nuevo”</b>. Si sabes su SteamID (STEAM_1:x:xxxx), ponlo: así cuando entre a tu server se reconoce como el mismo jugador.</div>
+  </div>
+
+  <div class="caja">
+    <h2>4. ASÍ QUEDARÍA</h2>
+    <div id="vista" class="chico">Agrega jugadores a los dos equipos y elige quién ganó.</div>
+  </div>
+
+  <div class="barra">
+    <label style="text-transform:none;font-size:14px;color:var(--txt);display:flex;gap:8px;align-items:center;letter-spacing:0"><input type="checkbox" id="cerrado" onchange="actualizar()"> El juego y el servidor están cerrados</label>
+    <button id="bReg" onclick="registrar()" disabled>REGISTRAR PARTIDA</button>
+    <button class="sec oculto" id="bDeshacer" onclick="deshacer()">DESHACER LA ÚLTIMA</button>
+    <span id="estado2" style="flex-basis:100%"></span>
+  </div>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.js"></script>
+<script>
+var SQL_BASE = window.SQL_BASE || "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
+var dirData = null, dirSql = null, DB = null, bytesLeidos = null, JUG = [], EQ = {A: [], B: []}, ULTIMO = null;
+var DEFAULT_SR = 500;
+
+function $(id) { return document.getElementById(id); }
+function estado(t, cl) { ["estado", "estado2"].forEach(function (id) { var e = $(id); if (e) { e.textContent = t; e.className = cl || ""; } }); }
+function esc(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function tabla() { return $("modo").value === "1v1" ? "mmr_players_1v1" : "mmr_players"; }
+
+// ---------- carpeta (la misma que guarda el editor de torneos) ----------
+function idb() { return new Promise(function (ok, mal) { var r = indexedDB.open("editorTorneos", 1); r.onupgradeneeded = function () { r.result.createObjectStore("h"); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function () { mal(r.error); }; }); }
+function idbSet(v) { return idb().then(function (db) { return new Promise(function (ok) { var t = db.transaction("h", "readwrite"); t.objectStore("h").put(v, "data"); t.oncomplete = ok; }); }); }
+function idbGet() { return idb().then(function (db) { return new Promise(function (ok) { var r = db.transaction("h").objectStore("h").get("data"); r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ok(null); }; }); }); }
+
+if (!window.showDirectoryPicker && !window.__PRUEBA) estado("Abre este archivo con Google Chrome o Microsoft Edge (este navegador no deja guardar archivos).", "mal");
+else idbGet().then(function (h) { if (h) { window._previo = h; $("bReabrir").className = "sec"; } }).catch(function () {});
+
+function elegir() {
+  window.showDirectoryPicker({mode: "readwrite"}).then(function (h) { dirData = h; idbSet(h).catch(function () {}); return cargar(); })
+    .catch(function (e) { if (e && e.name !== "AbortError") estado("No se pudo abrir la carpeta: " + e.message, "mal"); });
+}
+function reabrir() {
+  var h = window._previo; if (!h) return elegir();
+  h.requestPermission({mode: "readwrite"}).then(function (p) { if (p === "granted") { dirData = h; return cargar(); } estado("No diste permiso a la carpeta.", "mal"); });
+}
+
+async function leerBytes(dir, nombre) { var f = await (await dir.getFileHandle(nombre)).getFile(); return new Uint8Array(await f.arrayBuffer()); }
+async function escribirArchivo(dir, nombre, datos) { var h = await dir.getFileHandle(nombre, {create: true}); var w = await h.createWritable(); await w.write(datos); await w.close(); }
+async function existe(dir, nombre) { try { await dir.getFileHandle(nombre); return true; } catch (e) { return false; } }
+
+var _sql = null;
+function motor() { if (!_sql) _sql = initSqlJs({locateFile: function (f) { return SQL_BASE + f; }}); return _sql; }
+
+async function cargar() {
+  estado("Leyendo la base de datos...");
+  try {
+    dirSql = await dirData.getDirectoryHandle("sqlite");
+    var S = await motor();
+    bytesLeidos = await leerBytes(dirSql, "l4d2_mmr.sq3");
+    if (DB) DB.close();
+    DB = new S.Database(bytesLeidos);
+    cargarJugadores();
+    $("paso1").className = "caja oculto"; $("app").className = "";
+    if (!$("fecha").value) $("fecha").value = fechaLocal(new Date());
+    estado("Listo: " + JUG.length + " jugadores cargados.", "ok");
+    actualizar();
+  } catch (e) {
+    estado("No encontré sqlite\\l4d2_mmr.sq3 dentro de esa carpeta. Elige la carpeta data de SourceMod. (" + e.message + ")", "mal");
+  }
+}
+function fechaLocal(d) { function p(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); }
+
+function filas(sql, params) { var st = DB.prepare(sql); if (params) st.bind(params); var out = []; while (st.step()) out.push(st.getAsObject()); st.free(); return out; }
+
+// Lista de jugadores conocidos (de las dos tablas), con el SR del modo elegido
+function cargarJugadores() {
+  var t = tabla(), mapa = {};
+  ["mmr_players", "mmr_players_1v1"].forEach(function (tb) {
+    filas("SELECT steamid, nombre FROM " + tb + " WHERE steamid NOT LIKE 'STEAM_SIM%'").forEach(function (r) {
+      if (!mapa[r.steamid] || (tb === t && r.nombre)) mapa[r.steamid] = {steamid: r.steamid, nombre: r.nombre || "Desconocido", sr: DEFAULT_SR, w: 0, l: 0, existe: false};
+    });
+  });
+  filas("SELECT steamid, mmr, wins, losses FROM " + t + " WHERE steamid NOT LIKE 'STEAM_SIM%'").forEach(function (r) {
+    var j = mapa[r.steamid]; if (!j) return; j.sr = r.mmr; j.w = r.wins; j.l = r.losses; j.existe = true;
+  });
+  JUG = Object.keys(mapa).map(function (k) { return mapa[k]; }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, "es", {sensitivity: "base"}); });
+  // refrescar los ya elegidos con el SR del modo
+  ["A", "B"].forEach(function (e) { EQ[e] = EQ[e].map(function (j) { var n = mapa[j.steamid]; return n ? n : Object.assign({}, j, {sr: DEFAULT_SR, w: 0, l: 0, existe: false}); }); });
+}
+function cambioModo() { if (DB) { cargarJugadores(); pintarEquipos(); actualizar(); } }
+
+// ---------- buscador ----------
+function normal(s) { return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+function elegidos() { return EQ.A.concat(EQ.B).map(function (j) { return j.steamid; }); }
+function opciones(e) {
+  var q = normal($("q" + e).value.trim()), ya = elegidos();
+  var res = JUG.filter(function (j) { return ya.indexOf(j.steamid) < 0 && (!q || normal(j.nombre).indexOf(q) >= 0 || j.steamid.indexOf(q) >= 0); });
+  res.sort(function (a, b) { var pa = normal(a.nombre).indexOf(q) === 0 ? 0 : 1, pb = normal(b.nombre).indexOf(q) === 0 ? 0 : 1; return pa - pb || (b.w + b.l) - (a.w + a.l); });
+  return res.slice(0, 8);
+}
+function mostrarLista(e) {
+  var q = $("q" + e).value.trim(), L = $("l" + e), op = opciones(e), h = "";
+  op.forEach(function (j, i) {
+    h += '<div data-i="' + i + '"' + (i === 0 ? ' class="sel"' : '') + '><span>' + esc(j.nombre) + '</span><span class="sr">' + (j.existe ? j.sr + " SR · " + (j.w + j.l) + " partidas" : "sin partidas en " + $("modo").value) + '</span></div>';
+  });
+  if (q) h += '<div class="nuevo" data-nuevo="1">＋ Agregar «' + esc(q) + '» como jugador nuevo</div>';
+  L.innerHTML = h; L.style.display = h ? "block" : "none"; L._op = op;
+}
+function elegirDeLista(e, el) {
+  var L = $("l" + e);
+  if (el.getAttribute("data-nuevo")) { nuevoJugador(e, $("q" + e).value.trim()); }
+  else { var j = L._op[+el.getAttribute("data-i")]; if (j) agregar(e, j); }
+  $("q" + e).value = ""; L.style.display = "none";
+}
+["A", "B"].forEach(function (e) {
+  var q = $("q" + e), L = $("l" + e);
+  q.addEventListener("input", function () { mostrarLista(e); });
+  q.addEventListener("focus", function () { mostrarLista(e); });
+  q.addEventListener("blur", function () { setTimeout(function () { L.style.display = "none"; }, 180); });
+  q.addEventListener("keydown", function (ev) {
+    var items = L.querySelectorAll("div"), i = [].indexOf.call(items, L.querySelector(".sel"));
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (!items.length) return; if (i >= 0) items[i].className = items[i].className.replace("sel", "").trim(); i = (i + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items[i].className += " sel"; items[i].scrollIntoView({block: "nearest"}); }
+    if (ev.key === "Enter") { ev.preventDefault(); var s = L.querySelector(".sel") || items[0]; if (s) elegirDeLista(e, s); }
+  });
+  L.addEventListener("mousedown", function (ev) { var el = ev.target.closest("div[data-i],div[data-nuevo]"); if (el) { ev.preventDefault(); elegirDeLista(e, el); } });
+});
+function nuevoJugador(e, nombre) {
+  if (!nombre) return;
+  var sid = (prompt("SteamID de «" + nombre + "» (opcional).\nEj: STEAM_1:0:12345678\nDéjalo vacío si no lo sabes.", "") || "").trim().toUpperCase();
+  if (sid && !/^STEAM_[01]:[01]:\d+$/.test(sid)) { alert("Ese SteamID no tiene el formato STEAM_1:0:12345678. Se agrega sin SteamID."); sid = ""; }
+  if (sid) { var ya = JUG.filter(function (j) { return j.steamid === sid; })[0]; if (ya) { alert("Ese SteamID ya es «" + ya.nombre + "». Se agrega ese jugador."); return agregar(e, ya); } }
+  var id = sid || ("MANUAL:" + normal(nombre).replace(/\s+/g, "_"));
+  var ex = JUG.filter(function (j) { return j.steamid === id; })[0];
+  agregar(e, ex || {steamid: id, nombre: nombre, sr: DEFAULT_SR, w: 0, l: 0, existe: false, nuevo: true});
+}
+function agregar(e, j) { if (elegidos().indexOf(j.steamid) >= 0) return; EQ[e].push(j); pintarEquipos(); actualizar(); }
+function quitar(e, i) { EQ[e].splice(i, 1); pintarEquipos(); actualizar(); }
+function pintarEquipos() {
+  ["A", "B"].forEach(function (e) {
+    $("j" + e).innerHTML = EQ[e].map(function (j, i) {
+      return '<div class="jug"><div><div class="nm">' + esc(j.nombre) + '</div><div class="info">' + (j.existe ? j.sr + " SR · " + j.w + "W " + j.l + "L" : "nuevo · empieza con " + DEFAULT_SR + " SR") + ' · ' + esc(j.steamid) + '</div></div><button title="Quitar" onclick="quitar(\'' + e + '\',' + i + ')">×</button></div>';
+    }).join("");
+  });
+}
+$("ganador").addEventListener("change", function () { [].forEach.call($("ganador").querySelectorAll("label"), function (l) { l.className = l.querySelector("input").checked ? "on" : ""; }); actualizar(); });
+["ptsA", "ptsB", "kf", "pct"].forEach(function (id) { $(id).addEventListener("input", actualizar); });
+
+// ---------- cálculo (igual que el plugin: Elo contra el promedio del equipo rival) ----------
+function redondear(x) { return x < 0 ? -Math.round(-x) : Math.round(x); }   // como RoundToNearest
+function deltaElo(mio, rival, gano, k) { var esp = 1 / (1 + Math.pow(10, (rival - mio) / 400)); return k * ((gano ? 1 : 0) - esp); }
+function promedio(l) { return l.length ? l.reduce(function (s, j) { return s + j.sr; }, 0) / l.length : DEFAULT_SR; }
+function ganadorSel() { var r = document.querySelector('input[name="g"]:checked'); return r ? r.value : null; }
+function calcular() {
+  var g = ganadorSel(), k = parseFloat($("kf").value) || 80, pct = Math.min(100, Math.max(1, parseFloat($("pct").value) || 100)) / 100;
+  var prom = {A: promedio(EQ.A), B: promedio(EQ.B)}, res = [];
+  ["A", "B"].forEach(function (e) {
+    var o = e === "A" ? "B" : "A";
+    EQ[e].forEach(function (j) {
+      var d = 0, w = j.w, l = j.l;
+      if (g && g !== "E") { d = redondear(deltaElo(j.sr, prom[o], g === e, k) * pct); if (g === e) w++; else l++; }
+      var nuevo = Math.max(0, j.sr + d);
+      res.push({j: j, eq: e, antes: j.sr, despues: nuevo, d: nuevo - j.sr, w: w, l: l});
+    });
+  });
+  return {g: g, prom: prom, res: res};
+}
+function actualizar() {
+  if (!DB) return;
+  $("promA").textContent = EQ.A.length ? "promedio " + Math.round(promedio(EQ.A)) + " SR" : "";
+  $("promB").textContent = EQ.B.length ? "promedio " + Math.round(promedio(EQ.B)) + " SR" : "";
+  var c = calcular(), listo = EQ.A.length && EQ.B.length && c.g;
+  if (!EQ.A.length || !EQ.B.length) $("vista").innerHTML = "Agrega jugadores a los dos equipos.";
+  else if (!c.g) $("vista").innerHTML = "Elige quién ganó.";
+  else {
+    var h = '<table><tr><th>Jugador</th><th>Equipo</th><th class="num">Antes</th><th class="num">Después</th><th class="num">Cambio</th><th class="num">W · L</th></tr>';
+    c.res.forEach(function (r) {
+      h += '<tr><td>' + esc(r.j.nombre) + (r.j.existe ? "" : ' <span class="chico">(nuevo)</span>') + '</td><td class="t' + r.eq + '">' + r.eq + '</td><td class="num">' + r.antes + '</td><td class="num">' + r.despues + '</td><td class="num ' + (r.d > 0 ? "up" : r.d < 0 ? "dn" : "") + '">' + (r.d > 0 ? "+" : "") + r.d + '</td><td class="num">' + r.w + " · " + r.l + '</td></tr>';
+    });
+    $("vista").innerHTML = h + "</table>" + (c.g === "E" ? '<div class="chico" style="margin-top:6px">Empate: como en el plugin, nadie gana ni pierde SR y no suma victoria ni derrota.</div>' : "");
+  }
+  $("bReg").disabled = !(listo && $("cerrado").checked);
+}
+
+// ---------- registrar ----------
+function fechaArchivo(d) { function p(n) { return (n < 10 ? "0" : "") + n; } return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
+function iguales(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+
+async function registrar() {
+  var c = calcular(); if (!c.g || !EQ.A.length || !EQ.B.length) return;
+  $("bReg").disabled = true;
+  try {
+    // 1. ¿alguien cambió la base desde que la abrimos? (el servidor abierto, por ejemplo)
+    if (await existe(dirSql, "l4d2_mmr.sq3-journal")) throw new Error("La base de datos está siendo usada (hay un archivo -journal). Cierra el juego y el servidor.");
+    var ahora = await leerBytes(dirSql, "l4d2_mmr.sq3");
+    if (!iguales(ahora, bytesLeidos)) { await cargar(); throw new Error("La base de datos cambió desde que la abriste (¿estaba abierto el servidor?). La volví a cargar: revisa y registra otra vez."); }
+
+    // 2. respaldo
+    var dirResp = await dirSql.getDirectoryHandle("respaldos", {create: true}), nomResp = "l4d2_mmr_" + fechaArchivo(new Date()) + ".sq3";
+    await escribirArchivo(dirResp, nomResp, bytesLeidos);
+
+    // 3. cambios
+    var t = tabla(), fecha = Math.floor(new Date($("fecha").value || Date.now()).getTime() / 1000), hoy = Math.floor(Date.now() / 1000);
+    var modo = "MANUAL " + ($("modo").value === "1v1" ? "1V1" : "4V4");
+    var mapa = $("mapa").value.trim() || "Partida manual";
+    var pA = parseInt($("ptsA").value, 10) || 0, pB = parseInt($("ptsB").value, 10) || 0, gg = c.g === "A" ? 1 : c.g === "B" ? 2 : 0;
+    DB.run("BEGIN");
+    DB.run("CREATE TABLE IF NOT EXISTS mmr_partidas (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha INTEGER NOT NULL, mapa TEXT NOT NULL, puntos_grupo1 INTEGER DEFAULT 0, puntos_grupo2 INTEGER DEFAULT 0, duracion_seg INTEGER DEFAULT 0, ganador_grupo INTEGER DEFAULT 0, modo TEXT DEFAULT '4v4')");
+    DB.run("CREATE TABLE IF NOT EXISTS mmr_partida_jugadores (partida_id INTEGER NOT NULL, steamid TEXT NOT NULL, nombre TEXT NOT NULL, grupo INTEGER NOT NULL)");
+    c.res.forEach(function (r) {
+      DB.run("INSERT OR IGNORE INTO " + t + " (steamid, nombre, mmr, wins, losses, last_update) VALUES (?, ?, ?, 0, 0, ?)", [r.j.steamid, r.j.nombre, DEFAULT_SR, hoy]);
+      DB.run("UPDATE " + t + " SET mmr = ?, wins = ?, losses = ?, last_update = ? WHERE steamid = ?", [r.despues, r.w, r.l, hoy, r.j.steamid]);
+    });
+    DB.run("INSERT INTO mmr_partidas (fecha, mapa, puntos_grupo1, puntos_grupo2, duracion_seg, ganador_grupo, modo) VALUES (?, ?, ?, ?, 0, ?, ?)", [fecha, mapa, pA, pB, gg, modo]);
+    var pid = DB.exec("SELECT last_insert_rowid()")[0].values[0][0];
+    c.res.forEach(function (r) { DB.run("INSERT INTO mmr_partida_jugadores (partida_id, steamid, nombre, grupo) VALUES (?, ?, ?, ?)", [pid, r.j.steamid, r.j.nombre, r.eq === "A" ? 1 : 2]); });
+    DB.run("COMMIT");
+
+    // 4. guardar la base y actualizar la página (el watcher la sube sola)
+    var nuevos = DB.export();
+    await escribirArchivo(dirSql, "l4d2_mmr.sq3", nuevos);
+    ULTIMO = {respaldo: bytesLeidos, nombre: nomResp, escritos: nuevos};
+    var paginas = await generarWeb();
+
+    var resumen = c.res.map(function (r) { return r.j.nombre + " " + (r.d > 0 ? "+" : "") + r.d; }).join(", ");
+    EQ = {A: [], B: []}; $("cerrado").checked = false;
+    document.querySelectorAll('input[name="g"]').forEach(function (r) { r.checked = false; }); $("ganador").dispatchEvent(new Event("change"));
+    $("ptsA").value = $("ptsB").value = $("mapa").value = "";
+    await cargar(); pintarEquipos();
+    $("bDeshacer").className = "sec";
+    estado("✓ Partida registrada (" + resumen + "). " + (paginas ? "Página actualizada: el watcher la sube en unos segundos. " : "") + "Respaldo: sqlite\\respaldos\\" + nomResp, "ok");
+  } catch (e) {
+    try { DB.run("ROLLBACK"); } catch (x) {}
+    estado("No se registró: " + e.message, "mal");
+    actualizar();
+  }
+}
+
+async function deshacer() {
+  if (!ULTIMO) return;
+  if (!confirm("¿Deshacer la última partida registrada? La base de datos vuelve a como estaba antes.")) return;
+  try {
+    var ahora = await leerBytes(dirSql, "l4d2_mmr.sq3");
+    if (!iguales(ahora, ULTIMO.escritos)) throw new Error("la base de datos cambió después de registrar (¿se jugó una partida en el server?). Si igual quieres volver atrás, usa el respaldo sqlite\\respaldos\\" + ULTIMO.nombre);
+    await escribirArchivo(dirSql, "l4d2_mmr.sq3", ULTIMO.respaldo);
+    ULTIMO = null; $("bDeshacer").className = "sec oculto";
+    await cargar(); pintarEquipos(); await generarWeb();
+    estado("✓ Se deshizo la última partida.", "ok");
+  } catch (e) { estado("No se pudo deshacer: " + e.message, "mal"); }
+}
+
+// Top 10 igual que el plugin (GenerarTop10Muro)
+function recortar(n, max) { var a = Array.from(n); return a.length > max ? a.slice(0, max).join("") + ".." : n; }
+function top10() {
+  var min = parseInt($("topmin").value, 10) || 3;
+  var r = filas("SELECT nombre, mmr, wins, losses FROM mmr_players WHERE steamid NOT LIKE 'STEAM_SIM%' AND (wins+losses) >= ? ORDER BY mmr DESC LIMIT 10", [min]);
+  if (!r.length) return '<div class="vacio">Todavia no hay ranking... juega una campaña completa.</div>';
+  return r.map(function (x, i) {
+    var p = i + 1;
+    return '<div class="fila' + (p === 1 ? " r1" : p === 2 ? " r2" : p === 3 ? " r3" : "") + '"><span class="fp">' + p + '.</span><span class="fn">' + esc(recortar(x.nombre || "", 20)) + '</span><span class="fs">' + x.mmr + '<small>SR</small></span><span class="fw"><b>' + x.wins + 'W</b> &middot; <i>' + x.losses + 'L</i></span></div>';
+  }).join("");
+}
+async function generarWeb() {
+  try {
+    var tpl = await dirData.getDirectoryHandle("sr_web"), out = await dirData.getDirectoryHandle("sr_web_out", {create: true});
+    var d = new Date(); function p(n) { return (n < 10 ? "0" : "") + n; }
+    var cuando = p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+    var filasTop = top10(), n = 0;
+    for await (var [nombre, h] of tpl.entries()) {
+      if (h.kind !== "file" || !/\.html$/i.test(nombre)) continue;
+      var txt = await (await h.getFile()).text();
+      txt = txt.split("{TOP10}").join(filasTop).split("{LAST_UPDATE}").join(cuando);
+      await escribirArchivo(out, nombre, txt); n++;
+    }
+    return n;
+  } catch (e) { return 0; }
+}
+</script>
+</body></html>

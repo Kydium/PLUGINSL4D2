@@ -206,6 +206,23 @@ def main():
                     shutil.copy2(d / (d.name + ".sp"), scripting / (d.name + ".sp"))
                 print("  Copiados.")
 
+    # paginas que solo se usan en esta PC: editor de torneos y registrar partidas
+    if dir_web:
+        copiadas = []
+        for nombre in ["editar_torneos.html", "registrar_partida.html"]:
+            origen = AQUI / nombre
+            if origen.exists():
+                shutil.copy2(origen, dir_web / nombre)
+                copiadas.append(nombre)
+        # que no se suban a la web
+        gi = dir_web / ".gitignore"
+        lineas = gi.read_text("utf-8").splitlines() if gi.exists() else []
+        faltan = [n for n in copiadas if n not in lineas]
+        if faltan:
+            gi.write_text("\n".join(lineas + faltan) + "\n", "utf-8")
+        if copiadas:
+            print(f"  Paginas para editar (abrir con Chrome/Edge): {', '.join(str(dir_web / n) for n in copiadas)}")
+
     # ---- watcher ----
     titulo("WATCHER")
     carpeta_w = Path(base) / "watcher"

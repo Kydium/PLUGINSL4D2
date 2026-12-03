@@ -19,6 +19,10 @@ ofrece copiarlos desde el repo.
 - Cuando cambias un plugin propio (`cc_*.sp`, `cl4d2_*.sp` en `scripting`), lo sube al repo
   de plugins con su version. Las versiones anteriores no se borran: quedan en `<plugin>/versiones/`.
 
+En la carpeta de la pagina (`kdm`) deja tambien `editar_torneos.html` (brackets y liga) y
+`registrar_partida.html` (sumar o restar SR a mano por partidas jugadas en otros servidores).
+Se abren con Chrome o Edge y no se suben a la web.
+
 En la carpeta del watcher quedan `detener_watcher.bat` y `reiniciar_watcher.bat`.
 
 Para cambiar carpetas o repos despues, vuelve a ejecutar `instalar.bat` o edita `watcher_config.json`.
