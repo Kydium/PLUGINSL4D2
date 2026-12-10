@@ -1,0 +1,7 @@
+# cc_lagfix
+
+CC Lag Fix (igualar equipos)
+
+| Version | Fecha | Archivo |
+|---|---|---|
+| v1.2.0 | 2026-12-09 21:34 | [versiones/cc_lagfix_v1.2.0.sp](versiones/cc_lagfix_v1.2.0.sp) |
