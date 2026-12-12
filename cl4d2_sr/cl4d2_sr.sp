@@ -50,7 +50,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.2.0"
+#define PLUGIN_VERSION  "32.3.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -151,6 +151,14 @@ int    g_iMaxPorLado      = 0;         // max de humanos por lado (para detectar
 bool   g_bCampaniaCerrada = false;     // ya se proceso (final, abandono o sin jugadores)
 int    g_iSegVacio[2];                 // segundos seguidos que el equipo A/B lleva sin nadie
 float  g_fMapaInicio      = 0.0;
+
+// ─── Equipos reales (v32.3.0) ───
+// El juego numera los equipos 0/1 ("logicos"), pero a veces, al cambiar de mapa, pone a los
+// mismos jugadores en el otro numero. Aqui se sigue a cada grupo de jugadores como un equipo
+// REAL (A = el que empezo de survivor) y se le suman sus puntos aunque el juego lo cambie.
+int    g_iFis[2]     = { 0, 1 };      // equipo logico del juego -> equipo real (0 = A, 1 = B)
+int    g_iPtsFis[2];                  // puntos acumulados por cada equipo real
+int    g_iScoreUlt[2];                // marcador del juego (logico) al cierre de la ultima mitad
 
 ConVar g_cvCastigoSalida;
 ConVar g_cvAbandonoPct;
@@ -278,7 +286,7 @@ public void OnMapEnd()
             if (g_iSegVacio[e] >= 30 && g_iSegVacio[1 - e] == 0)
             {
                 int iScores[2];
-                L4D2_GetVersusCampaignScores(iScores);
+                PuntosReales(iScores);
                 LogMessage("[SR] ABANDONO al cerrar el mapa: el equipo %s llevaba %d s sin nadie. Gana el equipo %s.",
                     e == 0 ? "A" : "B", g_iSegVacio[e], e == 0 ? "B" : "A");
                 ProcesarResultado(1 - e, e, iScores);
@@ -357,7 +365,7 @@ public Action Timer_AvisoRendirse(Handle timer)
     if (iDifMin <= 0) return Plugin_Stop;
 
     int iScores[2];
-    L4D2_GetVersusCampaignScores(iScores);
+    PuntosReales(iScores);
     int iDif = iScores[0] - iScores[1];
     if (iDif < 0) iDif = -iDif;
     if (iDif < iDifMin) return Plugin_Stop;
@@ -426,8 +434,14 @@ public void L4D2_OnEndVersusModeRound_Post()
 
     bool bFinal = L4D_IsMissionFinalMap();
 
+    // equipos reales: corregir si el juego los cambio de numero, y sumar los puntos de esta mitad
+    if (!g_bCampaniaCerrada) DetectarCambioDeLado(iSurvIdx);
+    for (int l = 0; l < 2; l++) g_iPtsFis[g_iFis[l]] += iScores[l] - g_iScoreUlt[l];
+    g_iScoreUlt[0] = iScores[0];
+    g_iScoreUlt[1] = iScores[1];
+
     LogMessage("[SR] Fin de mitad %d | marcador A:%d B:%d | survivors = equipo %s (%s) | mapa final: %s",
-        g_iMitadesTerminadas + 1, iScores[0], iScores[1], iSurvIdx == 0 ? "A" : "B", sMetodo,
+        g_iMitadesTerminadas + 1, g_iPtsFis[0], g_iPtsFis[1], g_iFis[iSurvIdx] == 0 ? "A" : "B", sMetodo,
         bFinal ? "SI" : "NO");
 
     // Registro: cada uno suma 1 mitad al equipo (A/B) donde jugo esta mitad
@@ -455,7 +469,7 @@ public void L4D2_OnEndVersusModeRound_Post()
         LogMessage("[SR] Fin de campaña: ya se habia cerrado (abandono). No se suma ni resta de nuevo.");
         return;
     }
-    ProcesarFinCampania(iScores);
+    ProcesarFinCampania(g_iPtsFis);
 }
 
 // ─── RESULTADO DE LA CAMPAÑA ───────────────────────────────────────────────
@@ -479,8 +493,8 @@ public void L4D2_OnEndVersusModeRound_Post()
 int EquipoCampania(int client, int iSurvIdx)
 {
     int t = GetClientTeam(client);
-    if (t == TEAM_SURVIVORS) return iSurvIdx;
-    if (t == TEAM_INFECTED)  return 1 - iSurvIdx;
+    if (t == TEAM_SURVIVORS) return g_iFis[iSurvIdx];
+    if (t == TEAM_INFECTED)  return g_iFis[1 - iSurvIdx];
     return -1;
 }
 
@@ -527,6 +541,46 @@ void ReiniciarCampania(const char[] sMotivo)
     g_bCampaniaCerrada = false;
     g_iSegVacio[0]     = 0;
     g_iSegVacio[1]     = 0;
+    g_iFis[0] = 0;  g_iFis[1] = 1;
+    g_iPtsFis[0] = 0;  g_iPtsFis[1] = 0;
+    L4D2_GetVersusCampaignScores(g_iScoreUlt);
+}
+
+// Puntos de cada equipo REAL (A/B), aunque el juego los haya cambiado de numero.
+void PuntosReales(int[] iOut)
+{
+    int iLog[2];
+    L4D2_GetVersusCampaignScores(iLog);
+    iOut[0] = g_iPtsFis[0];
+    iOut[1] = g_iPtsFis[1];
+    for (int l = 0; l < 2; l++) iOut[g_iFis[l]] += iLog[l] - g_iScoreUlt[l];
+}
+
+// ¿El juego puso a los mismos jugadores en el otro equipo? Se compara a cada jugador
+// conocido (con 1+ mitad jugada) con el equipo real en que se le vio la ultima vez.
+// Si la mayoria aparece "cambiada", fue el juego: se corrige el mapeo y no cuenta como
+// cambio de equipo. Si uno solo se cambia de equipo, ese si cuenta como cambio.
+void DetectarCambioDeLado(int iSurvIdx)
+{
+    int iIgual = 0, iCruz = 0;
+    char sSteam[32];
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsValidHuman(i)) continue;
+        int t = GetClientTeam(i);
+        if (t != TEAM_SURVIVORS && t != TEAM_INFECTED) continue;
+        if (!SteamDeCliente(i, sSteam, sizeof(sSteam))) continue;
+        int r = RegBuscar(sSteam);
+        if (r == -1 || g_iRegUltimoEquipo[r] < 0) continue;
+        if (g_iRegMitades[r][0] + g_iRegMitades[r][1] < 1) continue;
+        int l = (t == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx;
+        if (g_iFis[l] == g_iRegUltimoEquipo[r]) iIgual++; else iCruz++;
+    }
+    if (iCruz >= 2 && iCruz > iIgual)
+    {
+        int x = g_iFis[0]; g_iFis[0] = g_iFis[1]; g_iFis[1] = x;
+        LogMessage("[SR] El juego cambio de numero a los equipos (%d jugadores aparecieron cambiados, %d igual). Se corrige: cada uno sigue en su equipo real.", iCruz, iIgual);
+    }
 }
 
 // Anota a los que estan jugando ahora. bFinMitad = suma 1 mitad a su equipo.
@@ -598,6 +652,7 @@ public Action Timer_Vigilar(Handle timer)
     if (GetEngineTime() - g_fMapaInicio < 30.0) return Plugin_Continue;   // cargando el mapa
 
     int iSurvIdx = IdxSurvivorsSegunJuego();
+    if (!g_bCampaniaCerrada) DetectarCambioDeLado(iSurvIdx);
     RegistrarPresentes(iSurvIdx, false);      // solo actualiza "ultimo equipo"
 
     if (g_bCampaniaCerrada || g_iMitadesTotales < 1)
@@ -640,7 +695,7 @@ public Action Timer_Vigilar(Handle timer)
         if (g_iSegVacio[e] >= g_cvAbandonoEspera.IntValue)
         {
             int iScores[2];
-            L4D2_GetVersusCampaignScores(iScores);
+            PuntosReales(iScores);
             LogMessage("[SR] ABANDONO: el equipo %s se fue. Gana el equipo %s por abandono.",
                 e == 0 ? "A" : "B", e == 0 ? "B" : "A");
             ProcesarResultado(1 - e, e, iScores);
@@ -881,7 +936,7 @@ void GuardarPartida(const int[] iScores, int iGanadorGrupo, const char[] sModo,
 public Action Cmd_StatusSR(int client, int args)
 {
     int iScores[2];
-    L4D2_GetVersusCampaignScores(iScores);
+    PuntosReales(iScores);
     int iSurvIdx = IdxSurvivorsSegunJuego();
 
     char sMapa[64];
@@ -909,7 +964,7 @@ public Action Cmd_StatusSR(int client, int args)
             n++;
         }
         ReplyToCommand(client, "[SR] Equipo %s (%s ahora, %d jug): %d pts | %s",
-            e == 0 ? "A" : "B", (e == iSurvIdx) ? "survivor" : "infected", n, iScores[e],
+            e == 0 ? "A" : "B", (e == g_iFis[iSurvIdx]) ? "survivor" : "infected", n, iScores[e],
             n > 0 ? sLista : "(vacio)");
     }
 
@@ -2543,9 +2598,9 @@ int DeficitDelLado(int iLado)
 {
     if (iLado != TEAM_SURVIVORS && iLado != TEAM_INFECTED) return 0;
     int iScores[2];
-    L4D2_GetVersusCampaignScores(iScores);
+    PuntosReales(iScores);
     int iSurvIdx = IdxSurvivorsSegunJuego();
-    int e = (iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx;
+    int e = g_iFis[(iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx];
     return iScores[1 - e] - iScores[e];
 }
 
@@ -2564,13 +2619,13 @@ public int Native_Rendirse(Handle plugin, int numParams)
     if (MotivoNoRendirse(iLado) != 0) return 0;
 
     int iSurvIdx = IdxSurvivorsSegunJuego();
-    int eRinde = (iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx;
+    int eRinde = g_iFis[(iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx];
 
     // Anotar a los que estan jugando ahora (sin sumar mitad) antes de cerrar
     RegistrarPresentes(iSurvIdx, false);
 
     int iScores[2];
-    L4D2_GetVersusCampaignScores(iScores);
+    PuntosReales(iScores);
     LogMessage("[SR] RENDICION: el equipo %s se rinde. Gana el equipo %s.",
         eRinde == 0 ? "A" : "B", eRinde == 0 ? "B" : "A");
     g_iLadoOcultarPanel = iLado;            // los que se rinden ven su panel despues de elegir campaña
@@ -2596,7 +2651,7 @@ public int Native_PanelRendicionPrueba(Handle plugin, int numParams)
 {
     int iLado = GetNativeCell(1);
     int iSurvIdx = IdxSurvivorsSegunJuego();
-    int eRinde = (iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx;
+    int eRinde = g_iFis[(iLado == TEAM_SURVIVORS) ? iSurvIdx : 1 - iSurvIdx];
     ArmarFinPrueba(1 - eRinde, true);
     g_iLadoOcultarPanel = iLado;
     MostrarFinATodos();
