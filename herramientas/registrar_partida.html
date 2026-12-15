@@ -362,11 +362,11 @@ async function deshacer() {
 function recortar(n, max) { var a = Array.from(n); return a.length > max ? a.slice(0, max).join("") + ".." : n; }
 function top10() {
   var min = parseInt($("topmin").value, 10) || 3;
-  var r = filas("SELECT nombre, mmr, wins, losses FROM mmr_players WHERE steamid NOT LIKE 'STEAM_SIM%' AND (wins+losses) >= ? ORDER BY mmr DESC LIMIT 10", [min]);
+  var r = filas("SELECT nombre, mmr, wins, losses FROM mmr_players WHERE steamid NOT LIKE 'STEAM_SIM%' AND (wins+losses) >= ? ORDER BY mmr DESC LIMIT 20", [min]);
   if (!r.length) return '<div class="vacio">Todavia no hay ranking... juega una campaña completa.</div>';
   return r.map(function (x, i) {
     var p = i + 1;
-    return '<div class="fila' + (p === 1 ? " r1" : p === 2 ? " r2" : p === 3 ? " r3" : "") + '"><span class="fp">' + p + '.</span><span class="fn">' + esc(recortar(x.nombre || "", 20)) + '</span><span class="fs">' + x.mmr + '<small>SR</small></span><span class="fw"><b>' + x.wins + 'W</b> &middot; <i>' + x.losses + 'L</i></span></div>';
+    return '<div class="fila' + (p === 1 ? " r1" : p === 2 ? " r2" : p === 3 ? " r3" : "") + '"><span class="fp">' + p + '.</span><span class="fn">' + esc(recortar(x.nombre || "", 20)) + '</span><span class="fs">' + x.mmr + '<small>SR</small></span><span class="fw"><b>' + x.wins + 'W</b> &middot; <i>' + x.losses + 'L</i></span><span class="fr">' + (x.wins + x.losses > 0 ? Math.round(x.wins * 100 / (x.wins + x.losses)) : 0) + '%</span></div>';
   }).join("");
 }
 async function generarWeb() {
