@@ -50,7 +50,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.3.0"
+#define PLUGIN_VERSION  "32.4.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -121,7 +121,8 @@ ConVar g_cvEnabled;
 ConVar g_cvKFactor;
 ConVar g_cvDebugMode;
 ConVar g_cvWebScript;
-ConVar g_cvTopMin;      // partidas minimas para salir en el Top 10 y tener puesto
+ConVar g_cvTopMin;
+ConVar g_cvWebTop;      // cuantos salen en el ranking de la pagina web      // partidas minimas para salir en el Top 10 y tener puesto
 
 int  g_iSR[MAXPLAYERS + 1];
 int  g_iWins[MAXPLAYERS + 1];
@@ -217,6 +218,7 @@ public void OnPluginStart()
     g_cvKFactor   = CreateConVar("sm_sr_k",      DEFAULT_K_FACTOR, "Factor K del calculo Elo", FCVAR_NOTIFY);
     g_cvDebugMode = CreateConVar("sm_sr_debug",  DEFAULT_DEBUG,    "1 = cuenta aunque un equipo no tenga humanos (para probar solo)", FCVAR_NOTIFY);
     g_cvWebScript = CreateConVar("sm_sr_web_script", "1", "1 = genera data/sr_index.html al terminar la campaña", FCVAR_NOTIFY);
+    g_cvWebTop    = CreateConVar("sm_sr_web_top", "20", "Cuantos jugadores salen en el ranking de la pagina web (con su winrate)", FCVAR_NOTIFY, true, 5.0, true, 50.0);
     g_cvTopMin    = CreateConVar("sm_sr_top_min_partidas", "3", "Partidas minimas (victorias + derrotas) para salir en el Top 10 y tener puesto", FCVAR_NOTIFY, true, 1.0, true, 100.0);
     g_cvHudPad    = CreateConVar("sm_sr_hud_pad",   "4", "Espacios delante de las lineas blancas del panel (para alinear con las naranjas)", FCVAR_NOTIFY, true, 0.0, true, 10.0);
     g_cvHudRotar  = CreateConVar("sm_sr_hud_rotar", "0", "1 = al iniciar la ronda muestra a la izquierda el Top 10 y luego tu SR (una vez). 0 = desactivado", FCVAR_NOTIFY);
@@ -2074,12 +2076,12 @@ void GenerarTop10Muro(char[] sOut, int iMaxLen)
     Format(sQ, sizeof(sQ),
         "SELECT nombre, mmr, wins, losses FROM mmr_players \
          WHERE steamid NOT LIKE 'STEAM_SIM%%' AND (wins+losses)>=%d \
-         ORDER BY mmr DESC LIMIT 10", TopMin());
+         ORDER BY mmr DESC LIMIT %d", TopMin(), g_cvWebTop != null ? g_cvWebTop.IntValue : 20);
     DBResultSet rs = SQL_Query(g_DB, sQ);
     int iPos = 0;
     if (rs != null)
     {
-        char sNom[MAX_NAME_LENGTH], sCorto[MAX_NAME_LENGTH], sEsc[MAX_NAME_LENGTH * 6], sRow[512];
+        char sNom[MAX_NAME_LENGTH], sCorto[MAX_NAME_LENGTH], sEsc[MAX_NAME_LENGTH * 6], sRow[640];
         while (rs.FetchRow())
         {
             iPos++;
@@ -2087,9 +2089,10 @@ void GenerarTop10Muro(char[] sOut, int iMaxLen)
             int iSR = rs.FetchInt(1), iW = rs.FetchInt(2), iL = rs.FetchInt(3);
             RecortarNombre(sNom, sCorto, sizeof(sCorto), 20);
             EscaparHtml(sCorto, sEsc, sizeof(sEsc));
+            int iWR = (iW + iL > 0) ? RoundToNearest(float(iW) * 100.0 / float(iW + iL)) : 0;
             Format(sRow, sizeof(sRow),
-                "<div class=\"fila%s\"><span class=\"fp\">%d.</span><span class=\"fn\">%s</span><span class=\"fs\">%d<small>SR</small></span><span class=\"fw\"><b>%dW</b> &middot; <i>%dL</i></span></div>",
-                iPos == 1 ? " r1" : (iPos == 2 ? " r2" : (iPos == 3 ? " r3" : "")), iPos, sEsc, iSR, iW, iL);
+                "<div class=\"fila%s\"><span class=\"fp\">%d.</span><span class=\"fn\">%s</span><span class=\"fs\">%d<small>SR</small></span><span class=\"fw\"><b>%dW</b> &middot; <i>%dL</i></span><span class=\"fr\">%d%%</span></div>",
+                iPos == 1 ? " r1" : (iPos == 2 ? " r2" : (iPos == 3 ? " r3" : "")), iPos, sEsc, iSR, iW, iL, iWR);
             StrCat(sOut, iMaxLen, sRow);
         }
         delete rs;
