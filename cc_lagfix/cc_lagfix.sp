@@ -1,13 +1,11 @@
 #pragma semicolon 1
 #pragma newdecls required
 
-#define AUTOLOAD_EXTENSIONS
-#define REQUIRE_EXTENSIONS
 #include <sourcemod>
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.5.0"
+#define PLUGIN_VERSION   "1.5.1"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
 

@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.2.0"
+#define PLUGIN_VERSION "2.3.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -46,7 +46,8 @@ ConVar g_cvSonido;
 ConVar g_cvDebug;
 ConVar g_cvTerreno;
 
-#define SEGMENTOS_CIRCULO 12   // trozos del circulo cuando va en pared/rampa/techo
+#define SEGMENTOS_CIRCULO 32   // trozos del circulo cuando va en pared/rampa/techo
+#define SEGMENTOS_TANDA    8   // trozos por frame: el juego descarta efectos si salen muchos a la vez
 
 // Cargas / cooldown por jugador
 int   g_iUsos[MAXPLAYERS + 1];
@@ -515,24 +516,70 @@ void DibujarCirculo(int slot)
         return;
     }
 
-    // Pared, rampa o techo: circulo armado con segmentos, en el plano de la superficie
-    float u[3], v[3];
+    // Pared, rampa o techo: circulo armado con segmentos, repartidos en varios frames
+    DibujarTramo(slot, 0);
+}
+
+// Dibuja SEGMENTOS_TANDA trozos del circulo desde "desde" y deja el resto para el frame siguiente
+void DibujarTramo(int slot, int desde)
+{
+    if (!g_Marcas[slot].activo || !g_Marcas[slot].pin)
+        return;
+
+    float n[3];
+    n = g_Marcas[slot].normal;
+    if (n[2] > 0.98)                 // el hueco lo ocupo una marca de piso
+        return;
+
+    int clientes[MAXPLAYERS];
+    int total = ListaSupervivientes(clientes);
+    if (total == 0)
+        return;
+
+    int blanco[4] = {255, 255, 255, 255};
+    float radio  = g_cvRadio.FloatValue;
+    float grosor = g_cvAnilloAncho.FloatValue;
+
+    float centro[3], u[3], v[3];
+    for (int k = 0; k < 3; k++)
+        centro[k] = g_Marcas[slot].pos[k] + n[k] * 2.0;
     EjesDelPlano(n, u, v);
 
     float a, p1[3], p2[3];
     float paso = (2.0 * FLOAT_PI) / float(SEGMENTOS_CIRCULO);
-    for (int s = 0; s < SEGMENTOS_CIRCULO; s++)
+    int hasta = desde + SEGMENTOS_TANDA;
+    if (hasta > SEGMENTOS_CIRCULO)
+        hasta = SEGMENTOS_CIRCULO;
+
+    for (int s = desde; s < hasta; s++)
     {
         a = paso * float(s);
         for (int k = 0; k < 3; k++)
             p1[k] = centro[k] + (u[k] * Cosine(a) + v[k] * Sine(a)) * radio;
-        a = paso * float(s + 1);
+        a = paso * (float(s) + 1.15);     // se monta un poco sobre el siguiente: sin huecos
         for (int k = 0; k < 3; k++)
             p2[k] = centro[k] + (u[k] * Cosine(a) + v[k] * Sine(a)) * radio;
 
         TE_SetupBeamPoints(p1, p2, g_iBeam, 0, 0, 0, 0.6, grosor, grosor, 0, 0.0, blanco, 0);
         TE_Send(clientes, total);
     }
+
+    if (hasta < SEGMENTOS_CIRCULO)
+    {
+        DataPack dp = new DataPack();
+        dp.WriteCell(slot);
+        dp.WriteCell(hasta);
+        RequestFrame(Frame_Tramo, dp);
+    }
+}
+
+public void Frame_Tramo(DataPack dp)
+{
+    dp.Reset();
+    int slot  = dp.ReadCell();
+    int desde = dp.ReadCell();
+    delete dp;
+    DibujarTramo(slot, desde);
 }
 
 // Dos ejes perpendiculares entre si que forman el plano de la superficie (normal n)
