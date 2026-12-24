@@ -15,6 +15,8 @@
  *                           Ultimo capitulo: si un equipo ya no puede remontar ni haciendo el maximo
  *                           de puntos, le sale "¿Se rinden?" (sm_rendirse_imposible).
  *                           Si pasa, el otro equipo gana la campaña para el SR.
+ *                           La votacion automatica espera a que todos terminen de cargar (max. 90 s),
+ *                           y al que carga o entra al equipo despues tambien le aparece.
  *   Abajo-centro (hint): el tiempo y debajo una barra que va bajando.
  *   Izquierda: panel con los 2 equipos y una casilla por jugador.
  *   F1 (Vote Yes) o !r = listo ☑   |   F2 (Vote No) o !nr = no listo ☐
@@ -84,7 +86,7 @@ public Plugin myinfo =
     name        = "ClubCampestre Pausa (prueba)",
     author      = "ClubCampestre",
     description = "Pausa por equipo con barra de tiempo y casillas de listo (F1)",
-    version     = "1.0.0",
+    version     = "1.1.0",
     url         = ""
 };
 
@@ -159,6 +161,9 @@ ConVar g_cvElegirCampania;
 ConVar g_cvCampaniaTiempo;
 int    g_iRondasMapa      = 0;        // round_start de este mapa (1 = primera mitad)
 int    g_iAutoIntentos    = 0;
+int    g_iCargaIntentos   = 0;        // veces que se espero porque faltaba alguien por cargar
+int    g_iCargaEstable    = 0;        // revisiones seguidas con todos ya dentro
+char   g_sVotoTexto[128];             // texto de la votacion (para mostrarsela a los que cargan tarde)
 int    g_iMapaVoto[MAXPLAYERS + 1];   // campaña elegida por cada uno (-1 = ninguna)
 bool   g_bMenuCampania    = false;
 int    g_iCampEquipo      = 0;        // lado que se rindio (el que elige campaña)
@@ -209,7 +214,9 @@ void Votos_OnMapStart()
     g_iVotoTipo  = VOTO_NINGUNO;
     g_hVotoTimer = null;     // TIMER_FLAG_NO_MAPCHANGE lo borra
     g_iRondasMapa   = 0;
-    g_iAutoIntentos = 0;
+    g_iAutoIntentos  = 0;
+    g_iCargaIntentos = 0;
+    g_iCargaEstable  = 0;
     g_bMenuCampania = false;
     for (int t = 0; t < 4; t++) g_bRendirseUsado[t] = false;   // capitulo nuevo: se puede volver a votar
 }
@@ -288,27 +295,17 @@ void IniciarVoto(int client, int iTipo, int iEquipo, const char[] sTextoServidor
     else if (iTipo == VOTO_PAUSA) Format(sTexto, sizeof(sTexto), "%s quiere PAUSAR la partida", g_sVotoNombre);
     else                     Format(sTexto, sizeof(sTexto), "%s quiere que tu equipo se RINDA", g_sVotoNombre);
 
+    strcopy(g_sVotoTexto, sizeof(g_sVotoTexto), sTexto);
+
     // Ventana de votacion del juego (solo a los que pueden votar)
     int iClientes[MAXPLAYERS], n = 0;
     for (int i = 1; i <= MaxClients; i++)
         if (g_bVotoPuede[i]) iClientes[n++] = i;
-
-    if (n > 0)
-    {
-        Handle hMsg = StartMessage("VoteStart", iClientes, n, USERMSG_RELIABLE);
-        if (hMsg != null)
-        {
-            BfWriteByte(hMsg, iEquipo > 0 ? iEquipo : 255);   // equipo que vota (255 = todos)
-            BfWriteByte(hMsg, client > 0 ? client : 99);       // quien la inicio (99 = servidor)
-            BfWriteString(hMsg, "#L4D_TargetID_Player");       // "%s1" -> muestra nuestro texto
-            BfWriteString(hMsg, sTexto);
-            BfWriteString(hMsg, g_sVotoNombre);
-            EndMessage();
-        }
-    }
+    MostrarVentanaVoto(iClientes, n);
 
     ControladorVoto(true);
-    LogMessage("[Voto] %s inicio votacion: %s", g_sVotoNombre, iTipo == VOTO_PAUSA ? "PAUSA" : "RENDIRSE");
+    LogMessage("[Voto] %s inicio votacion: %s (le aparece a %d)", g_sVotoNombre, iTipo == VOTO_PAUSA ? "PAUSA" : "RENDIRSE", n);
+    for (int i = 0; i < n; i++) LogMessage("[Voto]   - %N", iClientes[i]);
 
     // El que la inicia vota Si (si es una votacion automatica, nadie vota por adelantado)
     if (client > 0) RegistrarVoto(client, true);
@@ -317,6 +314,55 @@ void IniciarVoto(int client, int iTipo, int iEquipo, const char[] sTextoServidor
         MostrarTiempoVoto();
     if (g_iVotoTipo != VOTO_NINGUNO && g_hVotoTimer == null)
         g_hVotoTimer = CreateTimer(1.0, Timer_Voto, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void MostrarVentanaVoto(const int[] iClientes, int n)
+{
+    if (n <= 0) return;
+    Handle hMsg = StartMessage("VoteStart", iClientes, n, USERMSG_RELIABLE);
+    if (hMsg == null) return;
+
+    int iIniciador = (g_iVotoIniciador > 0) ? GetClientOfUserId(g_iVotoIniciador) : 0;
+    BfWriteByte(hMsg, g_iVotoEquipo > 0 ? g_iVotoEquipo : 255);   // equipo que vota (255 = todos)
+    BfWriteByte(hMsg, iIniciador > 0 ? iIniciador : 99);          // quien la inicio (99 = servidor)
+    BfWriteString(hMsg, "#L4D_TargetID_Player");                  // "%s1" -> muestra nuestro texto
+    BfWriteString(hMsg, g_sVotoTexto);
+    BfWriteString(hMsg, g_sVotoNombre);
+    EndMessage();
+}
+
+// Con la votacion abierta: al que termino de cargar o recien entro al equipo tambien le aparece
+void AgregarRezagados()
+{
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (g_bVotoPuede[i] || !PuedeVotar(i)) continue;
+        g_bVotoPuede[i] = true;
+        g_iVotoMio[i]   = 0;
+        int iUno[1];
+        iUno[0] = i;
+        MostrarVentanaVoto(iUno, 1);
+        LogMessage("[Voto]   - %N (cargo despues)", i);
+    }
+}
+
+// ¿Queda alguien conectado que todavia no termina de cargar o no tiene equipo?
+bool HayJugadoresCargando()
+{
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsClientConnected(i) || IsFakeClient(i)) continue;
+        if (!IsClientInGame(i) || GetClientTeam(i) == 0) return true;
+    }
+    return false;
+}
+
+int HumanosEnEquipo(int iLado)
+{
+    int n = 0;
+    for (int i = 1; i <= MaxClients; i++)
+        if (IsClientInGame(i) && !IsFakeClient(i) && GetClientTeam(i) == iLado) n++;
+    return n;
 }
 
 bool PuedeVotar(int client)
@@ -402,6 +448,7 @@ public Action Timer_Voto(Handle timer)
 {
     if (g_iVotoTipo == VOTO_NINGUNO) { g_hVotoTimer = null; return Plugin_Stop; }
     g_iVotoSeg--;
+    AgregarRezagados();
     ControladorVoto(true);
     MostrarTiempoVoto();
     if (ComprobarFinVoto(g_iVotoSeg <= 0) || g_iVotoTipo == VOTO_NINGUNO)
@@ -601,6 +648,12 @@ public Action Cmd_Rendirse(int client, int args)
         return Plugin_Handled;
     }
 
+    if (HayJugadoresCargando())
+    {
+        PrintHintText(client, "Espera a que todos terminen de cargar.");
+        return Plugin_Handled;
+    }
+
     IniciarVoto(client, VOTO_RENDIRSE, t);
     return Plugin_Handled;
 }
@@ -722,7 +775,9 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
     // Mitad 1: regla de los 500 puntos. Mitad 1 y 2 del ultimo capitulo: "ya no puede remontar".
     if (g_cvRendirseAuto.BoolValue || g_cvRendirseImposible.BoolValue)
     {
-        g_iAutoIntentos = 0;
+        g_iAutoIntentos  = 0;
+        g_iCargaIntentos = 0;
+        g_iCargaEstable  = 0;
         CreateTimer(15.0, Timer_AutoRendirse, _, TIMER_FLAG_NO_MAPCHANGE);   // esperar a que carguen
     }
 }
@@ -1384,12 +1439,39 @@ public Action Timer_AutoRendirse(Handle timer)
         return Plugin_Stop;
     }
 
+    if (g_bFinRonda) return Plugin_Stop;
+
+    // Que no le salga solo al primero que cargo: esperar a que esten todos (maximo 90 s)
+    bool bFalta = HayJugadoresCargando() || HumanosEnEquipo(TEAM_SURVIVORS) != HumanosEnEquipo(TEAM_INFECTED);
+    if (bFalta)
+    {
+        g_iCargaEstable = 0;
+        if (++g_iCargaIntentos <= 30)
+        {
+            CreateTimer(3.0, Timer_AutoRendirse, _, TIMER_FLAG_NO_MAPCHANGE);
+            return Plugin_Stop;
+        }
+    }
+    else if (++g_iCargaEstable < 3)   // ya estan todos: unos segundos mas para que les cargue la pantalla
+    {
+        CreateTimer(3.0, Timer_AutoRendirse, _, TIMER_FLAG_NO_MAPCHANGE);
+        return Plugin_Stop;
+    }
+
     for (int iLado = TEAM_SURVIVORS; iLado <= TEAM_INFECTED; iLado++)
     {
         int iDif = 0;
         if (CL4D2_SR_PuedeRendirse(iLado, iDif) != 0) continue;
         if (g_bRendirseUsado[iLado]) continue;
         if (!EquipoTieneHumanos(iLado)) continue;
+
+        // Se acabo la espera y solo hay 1 del equipo contra 3 o mas: que no decida por todos
+        int iRival = (iLado == TEAM_SURVIVORS) ? TEAM_INFECTED : TEAM_SURVIVORS;
+        if (bFalta && HumanosEnEquipo(iLado) == 1 && HumanosEnEquipo(iRival) >= 3)
+        {
+            LogMessage("[Voto] No se lanza la votacion: solo 1 jugador del equipo termino de cargar.");
+            continue;
+        }
 
         char sTexto[128];
 

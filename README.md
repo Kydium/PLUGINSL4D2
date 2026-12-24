@@ -18,6 +18,6 @@ Para instalar el watcher en una PC nueva: ver [herramientas/LEEME.md](herramient
 | [cc_tank](cc_tank/cc_tank.sp) | CC Tank Control | 2.3.0 | [1 guardadas](cc_tank/HISTORIAL.md) |
 | [cl4d2_fakeping](cl4d2_fakeping/cl4d2_fakeping.sp) | CL4D2 Fake Ping v2 | 2.0.0 | [1 guardadas](cl4d2_fakeping/HISTORIAL.md) |
 | [cl4d2_mmr](cl4d2_mmr/cl4d2_mmr.sp) | L4D2 SR System (simple) | 32.0.0 | [1 guardadas](cl4d2_mmr/HISTORIAL.md) |
-| [cl4d2_pausa](cl4d2_pausa/cl4d2_pausa.sp) | ClubCampestre Pausa (prueba) | 1.0.0 | [1 guardadas](cl4d2_pausa/HISTORIAL.md) |
+| [cl4d2_pausa](cl4d2_pausa/cl4d2_pausa.sp) | ClubCampestre Pausa (prueba) | 1.1.0 | [2 guardadas](cl4d2_pausa/HISTORIAL.md) |
 | [cl4d2_sr](cl4d2_sr/cl4d2_sr.sp) | L4D2 SR System (ClubCampestre) | 32.5.0 | [6 guardadas](cl4d2_sr/HISTORIAL.md) |
 | [cl4d2_team_balancer](cl4d2_team_balancer/cl4d2_team_balancer.sp) | L4D2 Team Balancer by MMR | 3.7.0 | [1 guardadas](cl4d2_team_balancer/HISTORIAL.md) |
