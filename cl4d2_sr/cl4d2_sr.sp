@@ -51,7 +51,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.5.0"
+#define PLUGIN_VERSION  "32.6.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -241,6 +241,7 @@ public void OnPluginStart()
 
     AutoExecConfig(true, "l4d2_sr_system");
 
+    RegConsoleCmd("sm_menusr",         Cmd_MenuSR,     "Menu del SR");
     RegConsoleCmd("sm_top",            Cmd_Top,         "Top 10 jugadores por SR");
     RegConsoleCmd("sm_sr",             Cmd_SR,         "Muestra tu SR, partidas y ranking global");
     RegConsoleCmd("sm_sr_jugador",     Cmd_SRJugador,  "SR de otro jugador: sm_sr_jugador <nombre>");
@@ -2852,4 +2853,85 @@ int GenerarMotdRedireccion()
     int iLen = strlen(sHtml);
     LogMessage("[SR] MOTD: motd.txt -> %s (%d bytes).", sUrl, iLen);
     return iLen;
+}
+
+// ─── Menu: !menusr ───
+
+public Action Cmd_MenuSR(int client, int args)
+{
+    if (client == 0 || !IsClientInGame(client)) return Plugin_Handled;
+
+    Menu menu = new Menu(MenuHandler_SR);
+    menu.SetTitle("ClubCampestre :: SR");
+    menu.AddItem("sm_sr",        "Mi SR");
+    menu.AddItem("sm_top",       "Top 10");
+    menu.AddItem("jugador",      "SR de otro jugador");
+    menu.AddItem("sm_sr1v1",     "Mi SR 1v1");
+    menu.AddItem("sm_top1v1",    "Top 10 1v1");
+    if (CheckCommandAccess(client, "sm_sr_status", ADMFLAG_GENERIC))
+    {
+        menu.AddItem("sm_sr_status",  "[Admin] Estado de la partida");
+        menu.AddItem("sm_sr_web",     "[Admin] Actualizar la pagina web");
+        menu.AddItem("sm_sr_testhud", "[Admin] Probar panel de fin");
+    }
+    menu.Display(client, 20);
+    return Plugin_Handled;
+}
+
+public int MenuHandler_SR(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sCmd[32];
+        menu.GetItem(param2, sCmd, sizeof(sCmd));
+        if (StrEqual(sCmd, "jugador")) MostrarMenuJugadores(param1);
+        else MenuEjecutar(param1, sCmd);
+    }
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+void MostrarMenuJugadores(int client)
+{
+    Menu menu = new Menu(MenuHandler_SRJugador);
+    menu.SetTitle("SR de que jugador?");
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsValidHuman(i)) continue;
+        char sId[12], sNombre[MAX_NAME_LENGTH];
+        IntToString(GetClientUserId(i), sId, sizeof(sId));
+        GetClientName(i, sNombre, sizeof(sNombre));
+        menu.AddItem(sId, sNombre);
+    }
+    menu.ExitBackButton = true;
+    menu.Display(client, 20);
+}
+
+public int MenuHandler_SRJugador(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sId[12];
+        menu.GetItem(param2, sId, sizeof(sId));
+        int iOtro = GetClientOfUserId(StringToInt(sId));
+        if (iOtro > 0 && IsClientInGame(iOtro))
+        {
+            char sNombre[MAX_NAME_LENGTH], sCmd[MAX_NAME_LENGTH + 24];
+            GetClientName(iOtro, sNombre, sizeof(sNombre));
+            ReplaceString(sNombre, sizeof(sNombre), "\"", "");
+            Format(sCmd, sizeof(sCmd), "sm_sr_jugador \"%s\"", sNombre);
+            MenuEjecutar(param1, sCmd);
+        }
+    }
+    else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack) Cmd_MenuSR(param1, 0);
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+// Ejecuta el comando como si el jugador lo hubiera escrito (las respuestas le salen en el chat)
+void MenuEjecutar(int client, const char[] sCmd)
+{
+    ReplySource antes = SetCmdReplySource(SM_REPLY_TO_CHAT);
+    FakeClientCommand(client, "%s", sCmd);
+    SetCmdReplySource(antes);
 }

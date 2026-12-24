@@ -86,7 +86,7 @@ public Plugin myinfo =
     name        = "ClubCampestre Pausa (prueba)",
     author      = "ClubCampestre",
     description = "Pausa por equipo con barra de tiempo y casillas de listo (F1)",
-    version     = "1.1.0",
+    version     = "1.2.0",
     url         = ""
 };
 
@@ -170,6 +170,7 @@ int    g_iCampEquipo      = 0;        // lado que se rindio (el que elige campa�
 int    g_iCampSeg         = 0;        // segundos que quedan (elegir / cambiar de mapa / volver a la sala)
 int    g_iCampElegida     = 0;
 bool   g_bRendirseUsado[4];           // ese lado ya voto rendirse (y fallo) en este capitulo
+bool   g_bMenuAbierto[MAXPLAYERS + 1];  // tiene abierto !menupausa
 
 // Natives opcionales del plugin del SR (cl4d2_sr)
 native int  CL4D2_SR_PuedeRendirse(int iLado, int &iDiferencia);   // 0 = si | 1 = primer capitulo | 3 = campaña terminada
@@ -223,6 +224,7 @@ void Votos_OnMapStart()
 
 void Votos_OnClientDisconnect(int client)
 {
+    g_bMenuAbierto[client] = false;
     g_iVotoMio[client]    = 0;
     g_bVotoPuede[client]  = false;
     g_fVotoEspera[client] = 0.0;
@@ -705,6 +707,7 @@ public void OnPluginStart()
     HookEvent("round_end",   Event_RoundEnd,   EventHookMode_PostNoCopy);
     HookEvent("player_say",  Event_PlayerSay,  EventHookMode_Post);
 
+    RegConsoleCmd("sm_menupausa", Cmd_MenuPausa, "Menu de pausa y votaciones");
     RegConsoleCmd("sm_pausa", Cmd_Pausa, "Pausa la partida (tu equipo)");
     RegConsoleCmd("sm_pause", Cmd_Pausa, "Pausa la partida (tu equipo)");
     RegConsoleCmd("sm_p",     Cmd_Pausa, "Pausa la partida (tu equipo)");
@@ -1118,6 +1121,7 @@ void Dibujar()
     for (int i = 1; i <= MaxClients; i++)
     {
         if (!IsClientInGame(i) || IsFakeClient(i)) continue;
+        if (g_bMenuAbierto[i]) continue;   // con !menupausa abierto, el panel no lo tapa
         Panel panel = ArmarPanel();
         panel.Send(i, PanelHandler_Nada, 2);
         delete panel;
@@ -1787,4 +1791,58 @@ void MostrarTiempoVoto()
     Format(sT, sizeof(sT), "%s: %d s", g_iVotoTipo == VOTO_PAUSA ? "Pausar" : "Rendirse", g_iVotoSeg);
     for (int i = 1; i <= MaxClients; i++)
         if (g_bVotoPuede[i] && IsClientInGame(i)) TiempoA(i, sT);
+}
+
+// ─── Menu: !menupausa ───
+
+public Action Cmd_MenuPausa(int client, int args)
+{
+    if (client == 0 || !IsClientInGame(client)) return Plugin_Handled;
+
+    Menu menu = new Menu(MenuHandler_Pausa);
+    menu.SetTitle("ClubCampestre :: Pausa");
+    if (g_bPausado)
+    {
+        menu.AddItem("sm_listo",   "Estoy listo");
+        menu.AddItem("sm_unready", "No estoy listo");
+        if (CheckCommandAccess(client, "sm_forzarreanudar", ADMFLAG_GENERIC))
+            menu.AddItem("sm_forzarreanudar", "[Admin] Reanudar ya");
+    }
+    else
+    {
+        menu.AddItem("sm_pausa",    "Pausar (vota tu equipo)");
+        menu.AddItem("sm_rendirse", "Rendirse (vota tu equipo)");
+        menu.AddItem("sm_spectate", "Pasar a espectador");
+        menu.AddItem("sm_ayuda",    "Ver los comandos");
+        if (CheckCommandAccess(client, "sm_forzarpausa", ADMFLAG_GENERIC))
+        {
+            menu.AddItem("sm_forzarpausa",   "[Admin] Pausar sin votacion");
+            menu.AddItem("sm_test_rendirse", "[Admin] Probar rendicion");
+        }
+    }
+    menu.Display(client, 15);
+    g_bMenuAbierto[client] = true;   // despues de Display: el menu anterior ya se cancelo
+    return Plugin_Handled;
+}
+
+public int MenuHandler_Pausa(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        g_bMenuAbierto[param1] = false;
+        char sCmd[32];
+        menu.GetItem(param2, sCmd, sizeof(sCmd));
+        MenuEjecutar(param1, sCmd);
+    }
+    else if (action == MenuAction_Cancel) g_bMenuAbierto[param1] = false;
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+// Ejecuta el comando como si el jugador lo hubiera escrito (las respuestas le salen en el chat)
+void MenuEjecutar(int client, const char[] sCmd)
+{
+    ReplySource antes = SetCmdReplySource(SM_REPLY_TO_CHAT);
+    FakeClientCommand(client, "%s", sCmd);
+    SetCmdReplySource(antes);
 }

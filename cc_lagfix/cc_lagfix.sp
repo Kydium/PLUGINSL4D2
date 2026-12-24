@@ -7,7 +7,7 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.3.0"
+#define PLUGIN_VERSION   "1.4.0"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
 
@@ -67,6 +67,7 @@ public void OnPluginStart()
 
     RegConsoleCmd("sm_lagfix",  Cmd_Vote, "Abre una votacion para activar o quitar la igualacion de ping entre equipos.");
     RegConsoleCmd("sm_igualar", Cmd_Vote, "Igual que sm_lagfix.");
+    RegConsoleCmd("sm_menulag", Cmd_MenuLag, "Menu del LagFix.");
     RegAdminCmd("sm_lagfix_force",  Cmd_Force,  ADMFLAG_CONFIG, "Activa o quita la igualacion SIN votacion. Uso: sm_lagfix_force [1|0|on|off] (sin argumento = alternar)");
     RegAdminCmd("sm_lagfix_status", Cmd_Status, ADMFLAG_CONFIG, "Muestra por jugador: ping medido, lag puesto, ping base, objetivo y pareja.");
 
@@ -548,4 +549,51 @@ public Action Cmd_Status(int client, int args)
     }
 
     return Plugin_Handled;
+}
+
+// ---------------------------------------------------------------------
+//  Menu: !menulag
+// ---------------------------------------------------------------------
+
+public Action Cmd_MenuLag(int client, int args)
+{
+    if (client == 0 || !IsClientInGame(client)) return Plugin_Handled;
+
+    bool bActivo = g_cvEnabled.BoolValue;
+    Menu menu = new Menu(MenuHandler_Lag);
+    menu.SetTitle("Ping :: igualacion %s", bActivo ? "ACTIVADA" : "DESACTIVADA");
+    menu.AddItem("sm_lagfix", bActivo ? "Votar: quitar la igualacion" : "Votar: activar la igualacion");
+    if (CheckCommandAccess(client, "sm_lagfix_force", ADMFLAG_CONFIG))
+    {
+        menu.AddItem("sm_lagfix_force", bActivo ? "[Admin] Quitar sin votacion" : "[Admin] Activar sin votacion");
+        menu.AddItem("sm_lagfix_status", "[Admin] Ver estado (en la consola)");
+    }
+    menu.Display(client, 20);
+    return Plugin_Handled;
+}
+
+public int MenuHandler_Lag(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sCmd[32];
+        menu.GetItem(param2, sCmd, sizeof(sCmd));
+        if (StrEqual(sCmd, "sm_lagfix_status"))
+        {
+            // la lista es larga: va a la consola para no llenar el chat
+            FakeClientCommand(param1, "%s", sCmd);
+            PrintToChat(param1, "[LagFix] Abre la consola para ver el estado.");
+        }
+        else MenuEjecutar(param1, sCmd);
+    }
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+// Ejecuta el comando como si el jugador lo hubiera escrito (las respuestas le salen en el chat)
+void MenuEjecutar(int client, const char[] sCmd)
+{
+    ReplySource antes = SetCmdReplySource(SM_REPLY_TO_CHAT);
+    FakeClientCommand(client, "%s", sCmd);
+    SetCmdReplySource(antes);
 }
