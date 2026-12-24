@@ -5,10 +5,10 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.6.0"
+#define PLUGIN_VERSION   "1.6.1"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
-#define MUESTRAS_MIN     8    // revisiones (x2 s) antes de fijar el lag de alguien
+#define MUESTRAS_MIN     9    // revisiones (x2 s) antes de fijar el lag de alguien
 
 ConVar g_cvEnabled;
 ConVar g_cvInterval;
@@ -32,8 +32,8 @@ float g_fBase[MAXPLAYERS + 1];     // ping base suavizado (EMA), sin contar el l
 float g_fTarget[MAXPLAYERS + 1];   // lag objetivo de cada jugador
 int   g_iPartner[MAXPLAYERS + 1];  // pareja en el otro equipo (0 = sin pareja)
 bool  g_bValid[MAXPLAYERS + 1];
-bool  g_bHasEma[MAXPLAYERS + 1];
 int   g_iMuestras[MAXPLAYERS + 1]; // mediciones de ping que lleva cada uno
+float g_fHist[MAXPLAYERS + 1][MUESTRAS_MIN];   // las ultimas mediciones (para sacar la del medio)
 
 // Reparto FIJO, guardado por SteamID: sobrevive cambios de lado, de mapa y reconexiones
 enum struct Fijo
@@ -61,7 +61,7 @@ public void OnPluginStart()
     g_cvInterval    = CreateConVar("cc_lagfix_interval",     "2.0",  "Cada cuantos segundos se recalcula.", FCVAR_NOTIFY, true, 0.5, true, 10.0);
     g_cvMaxLag      = CreateConVar("cc_lagfix_maxlag",       "150.0", "Lag maximo (ms) que se le puede sumar a un jugador.", FCVAR_NOTIFY, true, 0.0, true, 300.0);
     g_cvStep        = CreateConVar("cc_lagfix_step",         "10.0", "Maximo cambio de lag (ms) por recalculo, para que no haya saltos bruscos.", FCVAR_NOTIFY, true, 1.0, true, 50.0);
-    g_cvSmooth      = CreateConVar("cc_lagfix_smooth",       "0.3",  "Suavizado del ping medido (0.05 = muy lento y estable, 1.0 = sin suavizar).", FCVAR_NOTIFY, true, 0.05, true, 1.0);
+    g_cvSmooth      = CreateConVar("cc_lagfix_smooth",       "0.3",  "Ya no se usa (ahora se toma la mediana de las mediciones).", FCVAR_NOTIFY, true, 0.05, true, 1.0);
     g_cvMargin      = CreateConVar("cc_lagfix_margin",       "12.0", "Ya no se usa (el reparto ahora es fijo).", FCVAR_NOTIFY, true, 0.0, true, 60.0);
     g_cvDeadband    = CreateConVar("cc_lagfix_deadband",     "4.0",  "Diferencia (ms) por debajo de la cual no se toca el lag actual.", FCVAR_NOTIFY, true, 0.0, true, 30.0);
     g_cvFactor      = CreateConVar("cc_lagfix_factor",       "1.0",  "Cuantos ms sube el ping medido por cada ms de lag puesto. Calibrar con sm_lagfix_status.", FCVAR_NOTIFY, true, 0.1, true, 4.0);
@@ -325,7 +325,6 @@ public void OnMapStart()
 public void OnClientDisconnect(int client)
 {
     g_iMuestras[client] = 0;
-    g_bHasEma[client] = false;
     g_bValid[client]  = false;
     g_fTarget[client] = 0.0;
     g_iPartner[client] = 0;
@@ -346,7 +345,6 @@ public Action Timer_Tick(Handle timer)
 void Compute()
 {
     int   teamOf[MAXPLAYERS + 1];
-    float alpha = g_cvSmooth.FloatValue;
     bool  bCambio = false;
     bool  bCargando = false;
     g_iCuantos[0] = 0;
@@ -388,16 +386,10 @@ void Compute()
         if (est < 0.0)
             est = 0.0;
 
-        if (!g_bHasEma[i])
-        {
-            g_fBase[i]   = est;
-            g_bHasEma[i] = true;
-        }
-        else
-        {
-            g_fBase[i] += alpha * (est - g_fBase[i]);
-        }
+        // se usa la medicion del medio (mediana): un tiron de 900 ms no cambia el resultado
+        g_fHist[i][g_iMuestras[i] % MUESTRAS_MIN] = est;
         g_iMuestras[i]++;
+        g_fBase[i] = Mediana(i);
     }
 
     g_iEstable = bCambio ? 0 : g_iEstable + 1;
@@ -420,6 +412,24 @@ void Compute()
         g_fTarget[i]  = f.lag;
         g_iPartner[i] = SocioDe(i, teamOf);
     }
+}
+
+float Mediana(int client)
+{
+    int n = g_iMuestras[client] < MUESTRAS_MIN ? g_iMuestras[client] : MUESTRAS_MIN;
+    float v[MUESTRAS_MIN];
+    for (int k = 0; k < n; k++)
+    {
+        float x = g_fHist[client][k];
+        int pos = k;
+        while (pos > 0 && v[pos - 1] > x)
+        {
+            v[pos] = v[pos - 1];
+            pos--;
+        }
+        v[pos] = x;
+    }
+    return v[n / 2];
 }
 
 bool LeerFijo(int client, Fijo f)
