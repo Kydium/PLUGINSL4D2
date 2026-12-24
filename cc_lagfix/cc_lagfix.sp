@@ -5,12 +5,14 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.6.1"
+#define PLUGIN_VERSION   "1.7.0"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
 #define MUESTRAS_MIN     9    // revisiones (x2 s) antes de fijar el lag de alguien
 
 ConVar g_cvEnabled;
+ConVar g_cvAjusteMs;
+ConVar g_cvAjusteSeg;
 ConVar g_cvInterval;
 ConVar g_cvMaxLag;
 ConVar g_cvStep;
@@ -40,6 +42,7 @@ enum struct Fijo
 {
     char  socio[64];   // SteamID de su pareja en el otro equipo
     float lag;         // lag que se le pone (0 = es el de mayor ping de la pareja)
+    int   veces;       // revisiones seguidas pidiendo un ajuste (+ o -, segun hacia donde)
 }
 StringMap g_mFijo;
 int   g_iEquipoAntes[MAXPLAYERS + 1];
@@ -70,6 +73,9 @@ public void OnPluginStart()
     g_cvVotePercent = CreateConVar("cc_lagfix_vote_percent", "50",   "Los SI deben ser MAS que este % de los jugadores en equipo (y mas que los NO). 0 = solo que SI > NO.", FCVAR_NOTIFY, true, 0.0, true, 100.0);
 
     g_mFijo = new StringMap();
+
+    g_cvAjusteMs    = CreateConVar("cc_lagfix_ajuste_ms",    "15",   "Cambio de ping (ms) a partir del cual se corrige el lag de una pareja.", FCVAR_NOTIFY, true, 5.0, true, 100.0);
+    g_cvAjusteSeg   = CreateConVar("cc_lagfix_ajuste_seg",   "30",   "Segundos seguidos que debe mantenerse ese cambio (un tiron corto no cuenta).", FCVAR_NOTIFY, true, 10.0, true, 300.0);
 
     AutoExecConfig(true, "cc_lagfix");
 
@@ -308,8 +314,8 @@ public Action Cmd_Force(int client, int args)
 // ---------------------------------------------------------------------
 //  Se emparejan por orden de ping (el mayor de un equipo con el mayor del otro) y en
 //  cada pareja se sube el lag del que tiene MENOS. Ese reparto se calcula UNA vez y queda
-//  fijo por SteamID. Solo se vuelve a calcular para quien se queda sin pareja (alguien
-//  salio o entro) o en una campaña nueva.
+//  fijo por SteamID. Las parejas solo cambian si alguien sale o entra, o en una campaña
+//  nueva. La cantidad de lag se corrige si el ping cambia y se mantiene (AjustarParejas).
 // ---------------------------------------------------------------------
 
 public void OnMapStart()
@@ -402,6 +408,9 @@ void Compute()
     {
         EmparejarLibres(teamOf);
     }
+
+    if (g_cvEnabled.BoolValue)
+        AjustarParejas(teamOf);
 
     // Aplicar lo guardado (no se recalcula: por eso no cambia durante la partida)
     for (int i = 1; i <= MaxClients; i++)
@@ -500,6 +509,8 @@ void EmparejarLibres(const int[] teamOf)
         Fijo fa, fb;
         strcopy(fa.socio, sizeof(fa.socio), idB);
         strcopy(fb.socio, sizeof(fb.socio), idA);
+        fa.veces = 0;
+        fb.veces = 0;
         fa.lag = (diff < 0.0) ? -diff : 0.0;
         fb.lag = (diff > 0.0) ?  diff : 0.0;
         if (fa.lag > maxLag) fa.lag = maxLag;
@@ -508,6 +519,63 @@ void EmparejarLibres(const int[] teamOf)
         g_mFijo.SetArray(idA, fa, sizeof(fa));
         g_mFijo.SetArray(idB, fb, sizeof(fb));
         LogMessage("[LagFix] Reparto fijo: %N (+%.0f ms) con %N (+%.0f ms)", a, fa.lag, b, fb.lag);
+    }
+}
+
+// Las parejas no cambian, pero si el ping de una mejora o empeora y SE MANTIENE, se corrige su lag
+void AjustarParejas(const int[] teamOf)
+{
+    float umbral = g_cvAjusteMs.FloatValue;
+    float maxLag = g_cvMaxLag.FloatValue;
+    int necesarias = RoundToCeil(g_cvAjusteSeg.FloatValue / g_cvInterval.FloatValue);
+
+    for (int a = 1; a <= MaxClients; a++)
+    {
+        if (!teamOf[a])
+            continue;
+        int b = SocioDe(a, teamOf);
+        if (b <= a)                      // sin pareja, o ya se reviso desde el otro
+            continue;
+
+        Fijo fa, fb;
+        char idA[64], idB[64];
+        if (!LeerFijo(a, fa) || !LeerFijo(b, fb)
+            || !GetClientAuthId(a, AuthId_Steam2, idA, sizeof(idA))
+            || !GetClientAuthId(b, AuthId_Steam2, idB, sizeof(idB)))
+            continue;
+
+        // Solo se evalua con los dos ya medidos y con su lag puesto del todo
+        bool bListos = g_iMuestras[a] >= MUESTRAS_MIN && g_iMuestras[b] >= MUESTRAS_MIN
+            && FloatAbs(CFakeLag_GetPlayerLatency(a) - fa.lag) <= g_cvDeadband.FloatValue + 1.0
+            && FloatAbs(CFakeLag_GetPlayerLatency(b) - fb.lag) <= g_cvDeadband.FloatValue + 1.0;
+
+        float diff = (g_fBase[a] - g_fBase[b]) / g_cvFactor.FloatValue;   // > 0: hay que subir b
+        if (diff >  maxLag) diff =  maxLag;
+        if (diff < -maxLag) diff = -maxLag;
+        float cambio = diff - (fb.lag - fa.lag);
+
+        if (!bListos || FloatAbs(cambio) < umbral)
+        {
+            fa.veces = 0;
+        }
+        else if (cambio > 0.0)
+        {
+            fa.veces = (fa.veces > 0) ? fa.veces + 1 : 1;
+        }
+        else
+        {
+            fa.veces = (fa.veces < 0) ? fa.veces - 1 : -1;
+        }
+
+        if (fa.veces >= necesarias || fa.veces <= -necesarias)
+        {
+            fa.lag = (diff < 0.0) ? -diff : 0.0;
+            fb.lag = (diff > 0.0) ?  diff : 0.0;
+            fa.veces = 0;
+            g_mFijo.SetArray(idB, fb, sizeof(fb));
+            LogMessage("[LagFix] Ajuste: %N (+%.0f ms) con %N (+%.0f ms)", a, fa.lag, b, fb.lag);
+        }
+        g_mFijo.SetArray(idA, fa, sizeof(fa));
     }
 }
 
