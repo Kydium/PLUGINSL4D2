@@ -5,9 +5,10 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.5.1"
+#define PLUGIN_VERSION   "1.6.0"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
+#define MUESTRAS_MIN     8    // revisiones (x2 s) antes de fijar el lag de alguien
 
 ConVar g_cvEnabled;
 ConVar g_cvInterval;
@@ -32,8 +33,18 @@ float g_fTarget[MAXPLAYERS + 1];   // lag objetivo de cada jugador
 int   g_iPartner[MAXPLAYERS + 1];  // pareja en el otro equipo (0 = sin pareja)
 bool  g_bValid[MAXPLAYERS + 1];
 bool  g_bHasEma[MAXPLAYERS + 1];
-int   g_iOrder[2][MAXPLAYERS + 1]; // por equipo, clientes ordenados de mayor a menor ping base
-int   g_iOrderN[2];
+int   g_iMuestras[MAXPLAYERS + 1]; // mediciones de ping que lleva cada uno
+
+// Reparto FIJO, guardado por SteamID: sobrevive cambios de lado, de mapa y reconexiones
+enum struct Fijo
+{
+    char  socio[64];   // SteamID de su pareja en el otro equipo
+    float lag;         // lag que se le pone (0 = es el de mayor ping de la pareja)
+}
+StringMap g_mFijo;
+int   g_iEquipoAntes[MAXPLAYERS + 1];
+int   g_iEstable;                  // revisiones seguidas sin que nadie entre, salga o cambie de equipo
+int   g_iCuantos[2];
 
 public Plugin myinfo =
 {
@@ -51,12 +62,14 @@ public void OnPluginStart()
     g_cvMaxLag      = CreateConVar("cc_lagfix_maxlag",       "150.0", "Lag maximo (ms) que se le puede sumar a un jugador.", FCVAR_NOTIFY, true, 0.0, true, 300.0);
     g_cvStep        = CreateConVar("cc_lagfix_step",         "10.0", "Maximo cambio de lag (ms) por recalculo, para que no haya saltos bruscos.", FCVAR_NOTIFY, true, 1.0, true, 50.0);
     g_cvSmooth      = CreateConVar("cc_lagfix_smooth",       "0.3",  "Suavizado del ping medido (0.05 = muy lento y estable, 1.0 = sin suavizar).", FCVAR_NOTIFY, true, 0.05, true, 1.0);
-    g_cvMargin      = CreateConVar("cc_lagfix_margin",       "12.0", "Dos jugadores del mismo equipo solo cambian de puesto si su ping base difiere en mas de esto (ms). Evita que las parejas salten por ruido.", FCVAR_NOTIFY, true, 0.0, true, 60.0);
+    g_cvMargin      = CreateConVar("cc_lagfix_margin",       "12.0", "Ya no se usa (el reparto ahora es fijo).", FCVAR_NOTIFY, true, 0.0, true, 60.0);
     g_cvDeadband    = CreateConVar("cc_lagfix_deadband",     "4.0",  "Diferencia (ms) por debajo de la cual no se toca el lag actual.", FCVAR_NOTIFY, true, 0.0, true, 30.0);
     g_cvFactor      = CreateConVar("cc_lagfix_factor",       "1.0",  "Cuantos ms sube el ping medido por cada ms de lag puesto. Calibrar con sm_lagfix_status.", FCVAR_NOTIFY, true, 0.1, true, 4.0);
     g_cvMinPlayers  = CreateConVar("cc_lagfix_minplayers",   "1",    "Jugadores minimos por equipo para activar la igualacion.", FCVAR_NOTIFY, true, 1.0, true, 8.0);
     g_cvVoteTime    = CreateConVar("cc_lagfix_vote_time",    "20",   "Segundos que dura la votacion.", FCVAR_NOTIFY, true, 10.0, true, 60.0);
     g_cvVotePercent = CreateConVar("cc_lagfix_vote_percent", "50",   "Los SI deben ser MAS que este % de los jugadores en equipo (y mas que los NO). 0 = solo que SI > NO.", FCVAR_NOTIFY, true, 0.0, true, 100.0);
+
+    g_mFijo = new StringMap();
 
     AutoExecConfig(true, "cc_lagfix");
 
@@ -67,6 +80,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_igualar", Cmd_Vote, "Igual que sm_lagfix.");
     RegAdminCmd("sm_menulag", Cmd_MenuLag, ADMFLAG_GENERIC, "Menu del LagFix (admin).");
     RegAdminCmd("sm_lagfix_force",  Cmd_Force,  ADMFLAG_CONFIG, "Activa o quita la igualacion SIN votacion. Uso: sm_lagfix_force [1|0|on|off] (sin argumento = alternar)");
+    RegAdminCmd("sm_lagfix_recalcular", Cmd_Recalcular, ADMFLAG_CONFIG, "Borra el reparto de lag y lo calcula de nuevo.");
     RegAdminCmd("sm_lagfix_status", Cmd_Status, ADMFLAG_CONFIG, "Muestra por jugador: ping medido, lag puesto, ping base, objetivo y pareja.");
 
     StartTimer();
@@ -91,7 +105,11 @@ public void OnIntervalChanged(ConVar convar, const char[] oldValue, const char[]
 public void OnEnabledChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
     if (!convar.BoolValue)
+    {
         ResetAll();
+        g_mFijo.Clear();
+    }
+    g_iEstable = 0;
     // sin aviso en el chat: la igualacion trabaja en silencio
 }
 
@@ -288,20 +306,25 @@ public Action Cmd_Force(int client, int args)
 // ---------------------------------------------------------------------
 //  Logica de igualacion: jugador contra jugador por orden de ping
 // ---------------------------------------------------------------------
-//  Cada equipo se ordena de MAYOR a MENOR ping base. El puesto 1 de un
-//  equipo se empareja con el puesto 1 del otro, el 2 con el 2, etc.
-//  En cada pareja se sube el lag del que tiene MENOS ping hasta igualar
-//  al que tiene mas. Si un equipo tiene mas jugadores, los que sobran
-//  (los de menor ping) no tienen pareja y no reciben lag.
-//
-//  Para que las parejas no cambien por ruido en la medicion:
-//   - el ping base se suaviza (media movil exponencial, cc_lagfix_smooth)
-//   - el orden es "pegajoso": dos jugadores solo intercambian puesto si
-//     la diferencia supera cc_lagfix_margin.
+//  Se emparejan por orden de ping (el mayor de un equipo con el mayor del otro) y en
+//  cada pareja se sube el lag del que tiene MENOS. Ese reparto se calcula UNA vez y queda
+//  fijo por SteamID. Solo se vuelve a calcular para quien se queda sin pareja (alguien
+//  salio o entro) o en una campaña nueva.
 // ---------------------------------------------------------------------
+
+public void OnMapStart()
+{
+    // campaña nueva (primer mapa): se vuelve a medir y repartir
+    char sMapa[64];
+    GetCurrentMap(sMapa, sizeof(sMapa));
+    if (StrContains(sMapa, "m1_") != -1)
+        g_mFijo.Clear();
+    g_iEstable = 0;
+}
 
 public void OnClientDisconnect(int client)
 {
+    g_iMuestras[client] = 0;
     g_bHasEma[client] = false;
     g_bValid[client]  = false;
     g_fTarget[client] = 0.0;
@@ -320,80 +343,14 @@ public Action Timer_Tick(Handle timer)
     return Plugin_Continue;
 }
 
-// Mantiene g_iOrder[t] = clientes del equipo t ordenados por g_fBase descendente,
-// conservando el orden anterior (pegajoso).
-void RebuildOrder(const int[] teamOf)
-{
-    for (int t = 0; t < 2; t++)
-    {
-        int kept = 0;
-
-        // 1) conservar los que siguen en este equipo
-        for (int j = 0; j < g_iOrderN[t]; j++)
-        {
-            int c = g_iOrder[t][j];
-            if (teamOf[c] == t + TEAM_SURVIVOR)
-                g_iOrder[t][kept++] = c;
-        }
-
-        // 2) insertar los nuevos en su lugar (orden descendente normal)
-        for (int i = 1; i <= MaxClients; i++)
-        {
-            if (teamOf[i] != t + TEAM_SURVIVOR)
-                continue;
-
-            bool found = false;
-            for (int j = 0; j < kept; j++)
-            {
-                if (g_iOrder[t][j] == i)
-                {
-                    found = true;
-                    break;
-                }
-            }
-            if (found)
-                continue;
-
-            int pos = kept;
-            while (pos > 0 && g_fBase[g_iOrder[t][pos - 1]] < g_fBase[i])
-            {
-                g_iOrder[t][pos] = g_iOrder[t][pos - 1];
-                pos--;
-            }
-            g_iOrder[t][pos] = i;
-            kept++;
-        }
-
-        g_iOrderN[t] = kept;
-
-        // 3) pasadas de burbuja con margen: solo se intercambia si la diferencia > margen
-        float margin = g_cvMargin.FloatValue;
-        for (int pass = 0; pass < kept; pass++)
-        {
-            bool changed = false;
-            for (int j = 0; j < kept - 1; j++)
-            {
-                int a = g_iOrder[t][j];
-                int b = g_iOrder[t][j + 1];
-                if (g_fBase[b] > g_fBase[a] + margin)
-                {
-                    g_iOrder[t][j]     = b;
-                    g_iOrder[t][j + 1] = a;
-                    changed = true;
-                }
-            }
-            if (!changed)
-                break;
-        }
-    }
-}
-
 void Compute()
 {
     int   teamOf[MAXPLAYERS + 1];
-    float factor = g_cvFactor.FloatValue;
-    float alpha  = g_cvSmooth.FloatValue;
-    float maxLag = g_cvMaxLag.FloatValue;
+    float alpha = g_cvSmooth.FloatValue;
+    bool  bCambio = false;
+    bool  bCargando = false;
+    g_iCuantos[0] = 0;
+    g_iCuantos[1] = 0;
 
     for (int i = 1; i <= MaxClients; i++)
     {
@@ -402,19 +359,32 @@ void Compute()
         g_iPartner[i] = 0;
         teamOf[i]     = 0;
 
-        if (!IsClientInGame(i) || IsFakeClient(i))
+        if (IsClientConnected(i) && !IsFakeClient(i) && (!IsClientInGame(i) || GetClientTeam(i) == 0))
+            bCargando = true;
+
+        int team = 0;
+        if (IsClientInGame(i) && !IsFakeClient(i))
+            team = GetClientTeam(i);
+        if (team != TEAM_SURVIVOR && team != TEAM_INFECTED)
+            team = 0;
+        if (team != g_iEquipoAntes[i])
+        {
+            g_iEquipoAntes[i] = team;
+            bCambio = true;
+        }
+        if (team == 0)
             continue;
 
-        int team = GetClientTeam(i);
-        if (team != TEAM_SURVIVOR && team != TEAM_INFECTED)
-            continue;
+        g_iCuantos[team - TEAM_SURVIVOR]++;
+        teamOf[i] = team;
+        g_bValid[i] = true;
 
         float lat = GetClientAvgLatency(i, NetFlow_Both);
         if (lat < 0.0)
             continue;
 
         // ping base = lo medido - lo que sube por el lag que ya le pusimos
-        float est = lat * 1000.0 - factor * CFakeLag_GetPlayerLatency(i);
+        float est = lat * 1000.0 - g_cvFactor.FloatValue * CFakeLag_GetPlayerLatency(i);
         if (est < 0.0)
             est = 0.0;
 
@@ -427,42 +397,117 @@ void Compute()
         {
             g_fBase[i] += alpha * (est - g_fBase[i]);
         }
-
-        g_bValid[i] = true;
-        teamOf[i]   = team;
+        g_iMuestras[i]++;
     }
 
-    RebuildOrder(teamOf);
+    g_iEstable = bCambio ? 0 : g_iEstable + 1;
 
+    // Parejas nuevas solo cuando los equipos llevan quietos unos segundos (y ya cargaron todos,
+    // salvo que alguien lleve mas de un minuto pegado)
     int minPlayers = g_cvMinPlayers.IntValue;
-    if (g_iOrderN[0] < minPlayers || g_iOrderN[1] < minPlayers)
-        return;
-
-    int pairs = g_iOrderN[0] < g_iOrderN[1] ? g_iOrderN[0] : g_iOrderN[1];
-
-    for (int r = 0; r < pairs; r++)
+    if (g_cvEnabled.BoolValue && g_iEstable >= MUESTRAS_MIN && (!bCargando || g_iEstable >= 30)
+        && g_iCuantos[0] >= minPlayers && g_iCuantos[1] >= minPlayers)
     {
-        int a = g_iOrder[0][r];
-        int b = g_iOrder[1][r];
-
-        g_iPartner[a] = b;
-        g_iPartner[b] = a;
-
-        float diff = g_fBase[a] - g_fBase[b];   // > 0: a tiene mas ping, se sube b
-
-        if (diff > 0.0)
-        {
-            g_fTarget[b] = diff / factor;
-            if (g_fTarget[b] > maxLag)
-                g_fTarget[b] = maxLag;
-        }
-        else if (diff < 0.0)
-        {
-            g_fTarget[a] = -diff / factor;
-            if (g_fTarget[a] > maxLag)
-                g_fTarget[a] = maxLag;
-        }
+        EmparejarLibres(teamOf);
     }
+
+    // Aplicar lo guardado (no se recalcula: por eso no cambia durante la partida)
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        Fijo f;
+        if (!teamOf[i] || !LeerFijo(i, f))
+            continue;
+        g_fTarget[i]  = f.lag;
+        g_iPartner[i] = SocioDe(i, teamOf);
+    }
+}
+
+bool LeerFijo(int client, Fijo f)
+{
+    char id[64];
+    if (!GetClientAuthId(client, AuthId_Steam2, id, sizeof(id)))
+        return false;
+    return g_mFijo.GetArray(id, f, sizeof(f));
+}
+
+// Su pareja, si esta en el equipo contrario y tambien lo tiene a el como pareja (si no, 0)
+int SocioDe(int client, const int[] teamOf)
+{
+    Fijo f, otro;
+    char miId[64], id[64];
+    if (!LeerFijo(client, f) || !GetClientAuthId(client, AuthId_Steam2, miId, sizeof(miId)))
+        return 0;
+
+    for (int p = 1; p <= MaxClients; p++)
+    {
+        if (!teamOf[p] || teamOf[p] == teamOf[client])
+            continue;
+        if (GetClientAuthId(p, AuthId_Steam2, id, sizeof(id)) && StrEqual(id, f.socio)
+            && LeerFijo(p, otro) && StrEqual(otro.socio, miId))
+            return p;
+    }
+    return 0;
+}
+
+// Solo toca a los que no tienen pareja (nuevos, o su pareja se fue). Los demas no se mueven.
+void EmparejarLibres(const int[] teamOf)
+{
+    int libres[2][MAXPLAYERS + 1];
+    int n[2];
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!teamOf[i] || g_iMuestras[i] < MUESTRAS_MIN || SocioDe(i, teamOf) != 0)
+            continue;
+
+        // insertar ordenado de mayor a menor ping base
+        int t = teamOf[i] - TEAM_SURVIVOR;
+        int pos = n[t];
+        while (pos > 0 && g_fBase[libres[t][pos - 1]] < g_fBase[i])
+        {
+            libres[t][pos] = libres[t][pos - 1];
+            pos--;
+        }
+        libres[t][pos] = i;
+        n[t]++;
+    }
+
+    float factor = g_cvFactor.FloatValue;
+    float maxLag = g_cvMaxLag.FloatValue;
+    int pares = n[0] < n[1] ? n[0] : n[1];
+
+    for (int r = 0; r < pares; r++)
+    {
+        int a = libres[0][r];
+        int b = libres[1][r];
+
+        char idA[64], idB[64];
+        if (!GetClientAuthId(a, AuthId_Steam2, idA, sizeof(idA))
+            || !GetClientAuthId(b, AuthId_Steam2, idB, sizeof(idB)))
+            continue;
+
+        float diff = (g_fBase[a] - g_fBase[b]) / factor;   // > 0: a tiene mas ping, se sube b
+        Fijo fa, fb;
+        strcopy(fa.socio, sizeof(fa.socio), idB);
+        strcopy(fb.socio, sizeof(fb.socio), idA);
+        fa.lag = (diff < 0.0) ? -diff : 0.0;
+        fb.lag = (diff > 0.0) ?  diff : 0.0;
+        if (fa.lag > maxLag) fa.lag = maxLag;
+        if (fb.lag > maxLag) fb.lag = maxLag;
+
+        g_mFijo.SetArray(idA, fa, sizeof(fa));
+        g_mFijo.SetArray(idB, fb, sizeof(fb));
+        LogMessage("[LagFix] Reparto fijo: %N (+%.0f ms) con %N (+%.0f ms)", a, fa.lag, b, fb.lag);
+    }
+}
+
+public Action Cmd_Recalcular(int client, int args)
+{
+    g_mFijo.Clear();
+    g_iEstable = MUESTRAS_MIN;   // los que ya estan medidos se reparten en el siguiente recalculo
+    LogAction(client, -1, "\"%L\" pidio recalcular el reparto de lag.", client);
+    ReplyToCommand(client, "[LagFix] Reparto borrado: se calcula de nuevo en unos segundos.");
+    return Plugin_Handled;
 }
 
 void Apply()
@@ -516,21 +561,19 @@ public Action Cmd_Status(int client, int args)
     ReplyToCommand(client, "[LagFix] votacion: duracion=%ds, SI > NO y SI > %d%% de los jugadores en equipo",
         g_cvVoteTime.IntValue, g_cvVotePercent.IntValue);
 
-    if (g_iOrderN[0] < g_cvMinPlayers.IntValue || g_iOrderN[1] < g_cvMinPlayers.IntValue)
+    if (g_iCuantos[0] < g_cvMinPlayers.IntValue || g_iCuantos[1] < g_cvMinPlayers.IntValue)
     {
         ReplyToCommand(client, "[LagFix] Faltan jugadores: survivors=%d infected=%d (minimo %d por equipo).",
-            g_iOrderN[0], g_iOrderN[1], g_cvMinPlayers.IntValue);
+            g_iCuantos[0], g_iCuantos[1], g_cvMinPlayers.IntValue);
     }
 
-    // Ultima medicion (la del ultimo tick), por puesto en cada equipo.
     for (int t = 0; t < 2; t++)
     {
-        ReplyToCommand(client, "[LagFix] %s (de mayor a menor ping base):", t == 0 ? "Survivors" : "Infected");
+        ReplyToCommand(client, "[LagFix] %s:", t == 0 ? "Survivors" : "Infected");
 
-        for (int j = 0; j < g_iOrderN[t]; j++)
+        for (int c = 1; c <= MaxClients; c++)
         {
-            int c = g_iOrder[t][j];
-            if (!IsClientInGame(c))
+            if (!IsClientInGame(c) || IsFakeClient(c) || GetClientTeam(c) != t + TEAM_SURVIVOR)
                 continue;
 
             float lat = GetClientAvgLatency(c, NetFlow_Both);
@@ -541,8 +584,8 @@ public Action Cmd_Status(int client, int args)
             else
                 strcopy(partner, sizeof(partner), "(sin pareja)");
 
-            ReplyToCommand(client, "  #%d %N medido=%.0fms lag=%.0fms base=%.0fms objetivo=%.0fms pareja=%s",
-                j + 1, c, lat * 1000.0, CFakeLag_GetPlayerLatency(c), g_fBase[c], g_fTarget[c], partner);
+            ReplyToCommand(client, "  %N medido=%.0fms lag=%.0fms base=%.0fms fijado=%.0fms pareja=%s",
+                c, lat * 1000.0, CFakeLag_GetPlayerLatency(c), g_fBase[c], g_fTarget[c], partner);
         }
     }
 
@@ -564,6 +607,7 @@ public Action Cmd_MenuLag(int client, int args)
     if (CheckCommandAccess(client, "sm_lagfix_force", ADMFLAG_CONFIG))
     {
         menu.AddItem("sm_lagfix_force", bActivo ? "[Admin] Quitar sin votacion" : "[Admin] Activar sin votacion");
+        menu.AddItem("sm_lagfix_recalcular", "[Admin] Recalcular el reparto");
         menu.AddItem("sm_lagfix_status", "[Admin] Ver estado (en la consola)");
     }
     menu.Display(client, 20);

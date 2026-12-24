@@ -10,7 +10,7 @@ Para instalar el watcher en una PC nueva: ver [herramientas/LEEME.md](herramient
 | Plugin | Nombre | Version actual | Historial |
 |---|---|---|---|
 | [cc_anticheat](cc_anticheat/cc_anticheat.sp) | [CC] Anti-Cheat | 1.0.0 | [1 guardadas](cc_anticheat/HISTORIAL.md) |
-| [cc_lagfix](cc_lagfix/cc_lagfix.sp) | CC Lag Fix (igualar equipos) | 1.5.1 | [5 guardadas](cc_lagfix/HISTORIAL.md) |
+| [cc_lagfix](cc_lagfix/cc_lagfix.sp) | CC Lag Fix (igualar equipos) | 1.6.0 | [6 guardadas](cc_lagfix/HISTORIAL.md) |
 | [cc_marcar](cc_marcar/cc_marcar.sp) | ClubCampestre - Marcar | 2.3.0 | [2 guardadas](cc_marcar/HISTORIAL.md) |
 | [cc_prestigio](cc_prestigio/cc_prestigio.sp) | ClubCampestre Prestigio | 1.9.0 | [1 guardadas](cc_prestigio/HISTORIAL.md) |
 | [cc_recargar](cc_recargar/cc_recargar.sp) | CC Recargar | 1.2.0 | [1 guardadas](cc_recargar/HISTORIAL.md) |
