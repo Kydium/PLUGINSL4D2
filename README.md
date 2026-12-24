@@ -11,7 +11,7 @@ Para instalar el watcher en una PC nueva: ver [herramientas/LEEME.md](herramient
 |---|---|---|---|
 | [cc_anticheat](cc_anticheat/cc_anticheat.sp) | [CC] Anti-Cheat | 1.0.0 | [1 guardadas](cc_anticheat/HISTORIAL.md) |
 | [cc_lagfix](cc_lagfix/cc_lagfix.sp) | CC Lag Fix (igualar equipos) | 1.7.0 | [8 guardadas](cc_lagfix/HISTORIAL.md) |
-| [cc_marcar](cc_marcar/cc_marcar.sp) | ClubCampestre - Marcar | 2.7.0 | [6 guardadas](cc_marcar/HISTORIAL.md) |
+| [cc_marcar](cc_marcar/cc_marcar.sp) | ClubCampestre - Marcar | 2.7.0 | [7 guardadas](cc_marcar/HISTORIAL.md) |
 | [cc_prestigio](cc_prestigio/cc_prestigio.sp) | ClubCampestre Prestigio | 1.9.0 | [1 guardadas](cc_prestigio/HISTORIAL.md) |
 | [cc_recargar](cc_recargar/cc_recargar.sp) | CC Recargar | 1.2.0 | [1 guardadas](cc_recargar/HISTORIAL.md) |
 | [cc_tabpanel](cc_tabpanel/cc_tabpanel.sp) | CC TabPanel | 1.1.0 | [2 guardadas](cc_tabpanel/HISTORIAL.md) |

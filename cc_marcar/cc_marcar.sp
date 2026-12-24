@@ -26,6 +26,8 @@
 | Todo se ve a traves de paredes y solo lo ven los supervivientes.
 =========================================================================*/
 
+#define PIEZAS_FARO 5   // 1 aro + 4 brazos
+
 int g_iBeam;
 
 int  g_iFaro[MAX_MARCAS][PIEZAS_FARO];          // referencias de las piezas brillantes
@@ -57,7 +59,6 @@ ConVar g_cvFaro;
 #define RADIO_MODELO_FARO 17.0
 // La flecha brillante se arma con cuchillos (rectos y delgados): dos "v" cruzadas
 #define MODELO_BRAZO "models/w_models/weapons/w_knife_t.mdl"
-#define PIEZAS_FARO 5   // 1 aro + 4 brazos
 
 #define SEGMENTOS_CIRCULO 32   // trozos del circulo cuando va en pared/rampa/techo
 #define SEGMENTOS_TANDA    8   // trozos por frame: el juego descarta efectos si salen muchos a la vez

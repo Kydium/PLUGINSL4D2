@@ -10,3 +10,4 @@ ClubCampestre - Marcar
 | v2.5.0 | 2026-12-24 13:22 | [versiones/cc_marcar_v2.5.0.sp](versiones/cc_marcar_v2.5.0.sp) |
 | v2.6.0 | 2026-12-24 13:58 | [versiones/cc_marcar_v2.6.0.sp](versiones/cc_marcar_v2.6.0.sp) |
 | v2.7.0 | 2026-12-24 14:11 | [versiones/cc_marcar_v2.7.0.sp](versiones/cc_marcar_v2.7.0.sp) |
+| v2.7.0_2 | 2026-12-24 14:12 | [versiones/cc_marcar_v2.7.0_2.sp](versiones/cc_marcar_v2.7.0_2.sp) |
