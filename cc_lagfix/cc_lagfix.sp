@@ -7,7 +7,7 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.2.0"
+#define PLUGIN_VERSION   "1.3.0"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
 
@@ -48,7 +48,7 @@ public Plugin myinfo =
 
 public void OnPluginStart()
 {
-    g_cvEnabled     = CreateConVar("cc_lagfix_enabled",      "0",    "1 = activo, 0 = desactivado (al desactivar se quita todo el lag).", 0, true, 0.0, true, 1.0);
+    g_cvEnabled     = CreateConVar("cc_lagfix_enabled",      "1",    "1 = activo, 0 = desactivado (al desactivar se quita todo el lag).", 0, true, 0.0, true, 1.0);
     g_cvInterval    = CreateConVar("cc_lagfix_interval",     "2.0",  "Cada cuantos segundos se recalcula.", FCVAR_NOTIFY, true, 0.5, true, 10.0);
     g_cvMaxLag      = CreateConVar("cc_lagfix_maxlag",       "150.0", "Lag maximo (ms) que se le puede sumar a un jugador.", FCVAR_NOTIFY, true, 0.0, true, 300.0);
     g_cvStep        = CreateConVar("cc_lagfix_step",         "10.0", "Maximo cambio de lag (ms) por recalculo, para que no haya saltos bruscos.", FCVAR_NOTIFY, true, 1.0, true, 50.0);
@@ -93,8 +93,7 @@ public void OnEnabledChanged(ConVar convar, const char[] oldValue, const char[] 
 {
     if (!convar.BoolValue)
         ResetAll();
-
-    PrintToChatAll("\x04[LagFix]\x01 Igualacion de ping entre equipos: \x03%s\x01.", convar.BoolValue ? "ACTIVADA" : "DESACTIVADA");
+    // sin aviso en el chat: la igualacion trabaja en silencio
 }
 
 void ResetAll()
@@ -234,7 +233,6 @@ void VoteResultHandler(Handle vote, int num_votes, int num_clients, const int[][
             strcopy(text, sizeof(text), "Igualacion de ping DESACTIVADA");
 
         DisplayBuiltinVotePass(vote, text);
-        PrintToChatAll("\x04[LagFix]\x01 Votacion aprobada (SI: %d, NO: %d, jugadores: %d).", yes, no, num_clients);
         LogAction(-1, -1, "Votacion de LagFix aprobada (SI %d, NO %d, jugadores %d).", yes, no, num_clients);
 
         g_cvEnabled.SetBool(g_bVoteTarget);
@@ -242,7 +240,6 @@ void VoteResultHandler(Handle vote, int num_votes, int num_clients, const int[][
     }
 
     DisplayBuiltinVoteFail(vote, BuiltinVoteFail_Loses);
-    PrintToChatAll("\x04[LagFix]\x01 Votacion rechazada (SI: %d, NO: %d, jugadores: %d). Hacen falta mas SI que NO y mas del %d%% de los jugadores.", yes, no, num_clients, pct);
     LogAction(-1, -1, "Votacion de LagFix rechazada (SI %d, NO %d, jugadores %d).", yes, no, num_clients);
 }
 
