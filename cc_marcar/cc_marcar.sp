@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.5.0"
+#define PLUGIN_VERSION "2.6.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -47,8 +47,10 @@ ConVar g_cvDebug;
 ConVar g_cvTerreno;
 ConVar g_cvFaro;
 
-// Figura que se ve a traves de paredes en las marcas de ubicacion (solo su contorno brilla)
-#define MODELO_FARO "models/props_fortifications/orange_cone001_reference.mdl"
+// Aro salvavidas del juego (plano, radio 17): invisible, solo brilla su contorno, que se ve
+// a traves de paredes. Queda fijo en el lugar marcado.
+#define MODELO_FARO "models/props_urban/life_ring001.mdl"
+#define RADIO_MODELO_FARO 17.0
 
 #define SEGMENTOS_CIRCULO 32   // trozos del circulo cuando va en pared/rampa/techo
 #define SEGMENTOS_TANDA    8   // trozos por frame: el juego descarta efectos si salen muchos a la vez
@@ -106,7 +108,7 @@ public void OnPluginStart()
     g_cvZona         = CreateConVar("cc_marcar_zona",           "0",      "Al marcar una ubicacion, hacer brillar los objetos dentro del circulo (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvSonido       = CreateConVar("cc_marcar_sonido",         "ui/bigreward.wav", "Sonido al marcar (vacio = sin sonido)", FCVAR_NOTIFY);
     g_cvTerreno      = CreateConVar("cc_marcar_terreno",        "1",      "La marca se acomoda a la superficie: en paredes, rampas y techos el circulo queda pegado a ella (0 = siempre horizontal)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-    g_cvFaro         = CreateConVar("cc_marcar_faro",           "0",      "En las marcas de ubicacion, un cono brillante que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+    g_cvFaro         = CreateConVar("cc_marcar_faro",           "1",      "En las marcas de ubicacion, un aro brillante fijo que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvDebug        = CreateConVar("cc_marcar_debug",          "0",      "Muestra en la consola del jugador la linea de voz recibida (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
     RegConsoleCmd("sm_marcar", Cmd_Marcar, "Marca el objeto o lugar al que apuntas");
@@ -132,6 +134,7 @@ public void OnPluginEnd()
 public void OnMapStart()
 {
     g_iBeam = PrecacheModel(MAT_BEAM, true);
+    PrecacheModel(MODELO_FARO, true);
 
     // Las entidades del mapa anterior ya no existen: solo se limpia el estado
     for (int i = 0; i < MAX_MARCAS; i++)
@@ -318,16 +321,31 @@ void CrearMarca(const float pos[3], const float normal[3], int entidad)
     if (g_cvZona.BoolValue)
         BrillarCercanos(slot);
 
-    // El circulo y la flecha se pierden al quedar detras de una pared; el contorno brillante no
+    // Las lineas se pierden al quedar detras de una pared; el contorno brillante no
     if (g_cvFaro.BoolValue)
-    {
-        int blanco[3] = {255, 255, 255};
-        float ang[3];
-        g_Marcas[slot].glow = CrearGlow(MODELO_FARO, pos, ang, blanco);
-    }
+        CrearAro(slot);
 
     DibujarCirculo(slot);
     SonidoMarca();
+}
+
+// Aro brillante en el lugar exacto de la marca, acostado sobre la superficie
+void CrearAro(int slot)
+{
+    float n[3], p[3], ang[3];
+    n = g_Marcas[slot].normal;
+    for (int k = 0; k < 3; k++)
+        p[k] = g_Marcas[slot].pos[k] + n[k] * 2.0;
+
+    GetVectorAngles(n, ang);
+    ang[0] += 90.0;     // el "arriba" del modelo queda siguiendo la superficie
+
+    int blanco[3] = {255, 255, 255};
+    g_Marcas[slot].glow = CrearGlow(MODELO_FARO, p, ang, blanco);
+
+    int ent = EntRefToEntIndex(g_Marcas[slot].glow);
+    if (ent != INVALID_ENT_REFERENCE && HasEntProp(ent, Prop_Send, "m_flModelScale"))
+        SetEntPropFloat(ent, Prop_Send, "m_flModelScale", g_cvRadio.FloatValue / RADIO_MODELO_FARO);
 }
 
 int SlotLibre()
@@ -611,7 +629,7 @@ void EjesDelPlano(const float n[3], float u[3], float v[3])
 
 // La "v" sale de la superficie (piso, pared o techo) y apunta hacia ella. Se dibuja de
 // frente a cada jugador, para que siempre se vea como "v".
-void DibujarFlecha(int slot, int client, float rebote, float f)
+void DibujarFlecha(int slot, int client, float rebote)
 {
     float n[3];
     n = g_Marcas[slot].normal;
@@ -660,113 +678,10 @@ void DibujarFlecha(int slot, int client, float rebote, float f)
     ScaleVector(v, extra);
     AddVectors(punta, v, extDch);
 
-    // Tapada por una pared: se dibuja mas cerca del jugador, en la misma linea de vista
-    if (f < 1.0)
-    {
-        Acercar(ojo, izq, f);
-        Acercar(ojo, dch, f);
-        Acercar(ojo, extIzq, f);
-        Acercar(ojo, extDch, f);
-        grosor = GrosorCerca(grosor, f);
-    }
-
     TE_SetupBeamPoints(izq, extIzq, g_iBeam, 0, 0, 0, 0.12, grosor, grosor, 0, 0.0, blanco, 0);
     TE_SendToClient(client);
     TE_SetupBeamPoints(dch, extDch, g_iBeam, 0, 0, 0, 0.12, grosor, grosor, 0, 0.0, blanco, 0);
     TE_SendToClient(client);
-}
-
-/*=========================================================================
-| Ver la marca detras de paredes
-| El juego no dibuja las lineas que quedan en zonas que no ves. Por eso, si hay algo en
-| medio, se dibuja una copia mas chica JUSTO DELANTE del obstaculo: en la pantalla queda
-| en el mismo sitio y del mismo tamano.
-=========================================================================*/
-#define SEGMENTOS_CERCA 16   // circulo de pared visto a traves de algo
-
-// 1.0 = se ve directo. Menos de 1 = hay algo en medio: cuanto hay que acercar el dibujo
-float FactorVista(int client, int slot)
-{
-    float ojo[3], meta[3], choque[3];
-    GetClientEyePosition(client, ojo);
-    for (int k = 0; k < 3; k++)
-        meta[k] = g_Marcas[slot].pos[k] + g_Marcas[slot].normal[k] * 4.0;
-
-    float total = GetVectorDistance(ojo, meta);
-    if (total < 30.0)
-        return 1.0;
-
-    Handle tr = TR_TraceRayFilterEx(ojo, meta, MASK_VISIBLE, RayType_EndPoint, FiltroTrace, client);
-    bool tapado = TR_DidHit(tr);
-    TR_GetEndPosition(choque, tr);
-    delete tr;
-    if (!tapado)
-        return 1.0;
-
-    float libre = GetVectorDistance(ojo, choque);
-    if (libre > total - 8.0)
-        return 1.0;
-
-    float cerca = libre - 6.0;
-    if (cerca < 16.0)
-        cerca = 16.0;
-    return cerca / total;
-}
-
-// Mueve el punto hacia el ojo sin cambiar donde se ve en la pantalla
-void Acercar(const float ojo[3], float p[3], float f)
-{
-    for (int k = 0; k < 3; k++)
-        p[k] = ojo[k] + (p[k] - ojo[k]) * f;
-}
-
-float GrosorCerca(float grosor, float f)
-{
-    float g = grosor * f;
-    return (g < 0.2) ? 0.2 : g;
-}
-
-void DibujarCirculoCerca(int slot, int client, float f)
-{
-    float n[3], ojo[3], centro[3];
-    n = g_Marcas[slot].normal;
-    GetClientEyePosition(client, ojo);
-    for (int k = 0; k < 3; k++)
-        centro[k] = g_Marcas[slot].pos[k] + n[k] * 2.0;
-
-    int blanco[4] = {255, 255, 255, 255};
-    float radio  = g_cvRadio.FloatValue;
-    float grosor = GrosorCerca(g_cvAnilloAncho.FloatValue, f);
-
-    if (n[2] > 0.98)
-    {
-        float c[3];
-        c = centro;
-        Acercar(ojo, c, f);
-        float diametro = radio * 2.0 * f;
-        TE_SetupBeamRingPoint(c, diametro, diametro + 0.1, g_iBeam, 0, 0, 0, 0.12,
-                              grosor, 0.0, blanco, 0, 0);
-        TE_SendToClient(client);
-        return;
-    }
-
-    float u[3], v[3], p1[3], p2[3];
-    EjesDelPlano(n, u, v);
-    float paso = (2.0 * FLOAT_PI) / float(SEGMENTOS_CERCA);
-    for (int s = 0; s < SEGMENTOS_CERCA; s++)
-    {
-        float a = paso * float(s);
-        float b = paso * (float(s) + 1.15);
-        for (int k = 0; k < 3; k++)
-        {
-            p1[k] = centro[k] + (u[k] * Cosine(a) + v[k] * Sine(a)) * radio;
-            p2[k] = centro[k] + (u[k] * Cosine(b) + v[k] * Sine(b)) * radio;
-        }
-        Acercar(ojo, p1, f);
-        Acercar(ojo, p2, f);
-        TE_SetupBeamPoints(p1, p2, g_iBeam, 0, 0, 0, 0.12, grosor, grosor, 0, 0.0, blanco, 0);
-        TE_SendToClient(client);
-    }
 }
 
 /*=========================================================================
@@ -827,10 +742,7 @@ public Action Timer_Flecha(Handle timer)
         {
             if (IsClientInGame(c) && !IsFakeClient(c) && GetClientTeam(c) == TEAM_SUPER)
             {
-                float f = FactorVista(c, i);
-                if (f < 1.0)
-                    DibujarCirculoCerca(i, c, f);
-                DibujarFlecha(i, c, rebote, f);
+                DibujarFlecha(i, c, rebote);
             }
         }
     }
