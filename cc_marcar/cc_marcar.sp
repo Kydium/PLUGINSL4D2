@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.3.0"
+#define PLUGIN_VERSION "2.4.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -45,6 +45,10 @@ ConVar g_cvZona;
 ConVar g_cvSonido;
 ConVar g_cvDebug;
 ConVar g_cvTerreno;
+ConVar g_cvFaro;
+
+// Figura que se ve a traves de paredes en las marcas de ubicacion (solo su contorno brilla)
+#define MODELO_FARO "models/props_fortifications/orange_cone001_reference.mdl"
 
 #define SEGMENTOS_CIRCULO 32   // trozos del circulo cuando va en pared/rampa/techo
 #define SEGMENTOS_TANDA    8   // trozos por frame: el juego descarta efectos si salen muchos a la vez
@@ -102,6 +106,7 @@ public void OnPluginStart()
     g_cvZona         = CreateConVar("cc_marcar_zona",           "0",      "Al marcar una ubicacion, hacer brillar los objetos dentro del circulo (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvSonido       = CreateConVar("cc_marcar_sonido",         "ui/bigreward.wav", "Sonido al marcar (vacio = sin sonido)", FCVAR_NOTIFY);
     g_cvTerreno      = CreateConVar("cc_marcar_terreno",        "1",      "La marca se acomoda a la superficie: en paredes, rampas y techos el circulo queda pegado a ella (0 = siempre horizontal)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+    g_cvFaro         = CreateConVar("cc_marcar_faro",           "1",      "En las marcas de ubicacion, un cono brillante que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvDebug        = CreateConVar("cc_marcar_debug",          "0",      "Muestra en la consola del jugador la linea de voz recibida (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
     RegConsoleCmd("sm_marcar", Cmd_Marcar, "Marca el objeto o lugar al que apuntas");
@@ -312,6 +317,14 @@ void CrearMarca(const float pos[3], const float normal[3], int entidad)
 
     if (g_cvZona.BoolValue)
         BrillarCercanos(slot);
+
+    // El circulo y la flecha se pierden al quedar detras de una pared; el contorno brillante no
+    if (g_cvFaro.BoolValue)
+    {
+        int blanco[3] = {255, 255, 255};
+        float ang[3];
+        g_Marcas[slot].glow = CrearGlow(MODELO_FARO, pos, ang, blanco);
+    }
 
     DibujarCirculo(slot);
     SonidoMarca();
