@@ -86,7 +86,7 @@ public Plugin myinfo =
     name        = "ClubCampestre Pausa (prueba)",
     author      = "ClubCampestre",
     description = "Pausa por equipo con barra de tiempo y casillas de listo (F1)",
-    version     = "1.2.0",
+    version     = "1.3.0",
     url         = ""
 };
 
@@ -707,7 +707,7 @@ public void OnPluginStart()
     HookEvent("round_end",   Event_RoundEnd,   EventHookMode_PostNoCopy);
     HookEvent("player_say",  Event_PlayerSay,  EventHookMode_Post);
 
-    RegConsoleCmd("sm_menupausa", Cmd_MenuPausa, "Menu de pausa y votaciones");
+    RegAdminCmd("sm_menupausa", Cmd_MenuPausa, ADMFLAG_GENERIC, "Menu de pausa y votaciones (admin)");
     RegConsoleCmd("sm_pausa", Cmd_Pausa, "Pausa la partida (tu equipo)");
     RegConsoleCmd("sm_pause", Cmd_Pausa, "Pausa la partida (tu equipo)");
     RegConsoleCmd("sm_p",     Cmd_Pausa, "Pausa la partida (tu equipo)");

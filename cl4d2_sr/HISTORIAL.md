@@ -11,3 +11,4 @@ L4D2 SR System (ClubCampestre)
 | v32.4.0 | 2026-12-15 13:04 | [versiones/cl4d2_sr_v32.4.0.sp](versiones/cl4d2_sr_v32.4.0.sp) |
 | v32.5.0 | 2026-12-24 12:30 | [versiones/cl4d2_sr_v32.5.0.sp](versiones/cl4d2_sr_v32.5.0.sp) |
 | v32.6.0 | 2026-12-24 12:44 | [versiones/cl4d2_sr_v32.6.0.sp](versiones/cl4d2_sr_v32.6.0.sp) |
+| v32.7.0 | 2026-12-24 12:47 | [versiones/cl4d2_sr_v32.7.0.sp](versiones/cl4d2_sr_v32.7.0.sp) |

@@ -51,7 +51,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.6.0"
+#define PLUGIN_VERSION  "32.7.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -241,7 +241,7 @@ public void OnPluginStart()
 
     AutoExecConfig(true, "l4d2_sr_system");
 
-    RegConsoleCmd("sm_menusr",         Cmd_MenuSR,     "Menu del SR");
+    RegAdminCmd("sm_menusr",          Cmd_MenuSR,     ADMFLAG_GENERIC, "Menu del SR (admin)");
     RegConsoleCmd("sm_top",            Cmd_Top,         "Top 10 jugadores por SR");
     RegConsoleCmd("sm_sr",             Cmd_SR,         "Muestra tu SR, partidas y ranking global");
     RegConsoleCmd("sm_sr_jugador",     Cmd_SRJugador,  "SR de otro jugador: sm_sr_jugador <nombre>");
@@ -1514,6 +1514,20 @@ public Action Cmd_ResetSR(int client, int args)
 
 int FindClientByName(const char[] sPartial)
 {
+    // "#userid" (lo usa el menu) y el nombre exacto van primero, para no tocar a otro jugador
+    if (sPartial[0] == '#')
+    {
+        int iPorId = GetClientOfUserId(StringToInt(sPartial[1]));
+        return (iPorId > 0 && IsValidHuman(iPorId)) ? iPorId : -1;
+    }
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsValidHuman(i)) continue;
+        char sExacto[MAX_NAME_LENGTH];
+        GetClientName(i, sExacto, sizeof(sExacto));
+        if (StrEqual(sExacto, sPartial, false)) return i;
+    }
+
     for (int i = 1; i <= MaxClients; i++)
     {
         if (!IsValidHuman(i)) continue;
@@ -2870,6 +2884,8 @@ public Action Cmd_MenuSR(int client, int args)
     menu.AddItem("sm_top1v1",    "Top 10 1v1");
     if (CheckCommandAccess(client, "sm_sr_status", ADMFLAG_GENERIC))
     {
+        menu.AddItem("cambiar",       "[Admin] Cambiar SR de un jugador");
+        menu.AddItem("resetear",      "[Admin] Resetear SR de un jugador");
         menu.AddItem("sm_sr_status",  "[Admin] Estado de la partida");
         menu.AddItem("sm_sr_web",     "[Admin] Actualizar la pagina web");
         menu.AddItem("sm_sr_testhud", "[Admin] Probar panel de fin");
@@ -2885,6 +2901,8 @@ public int MenuHandler_SR(Menu menu, MenuAction action, int param1, int param2)
         char sCmd[32];
         menu.GetItem(param2, sCmd, sizeof(sCmd));
         if (StrEqual(sCmd, "jugador")) MostrarMenuJugadores(param1);
+        else if (StrEqual(sCmd, "cambiar"))  MostrarMenuAjuste(param1, false);
+        else if (StrEqual(sCmd, "resetear")) MostrarMenuAjuste(param1, true);
         else MenuEjecutar(param1, sCmd);
     }
     else if (action == MenuAction_End) delete menu;
@@ -2934,4 +2952,135 @@ void MenuEjecutar(int client, const char[] sCmd)
     ReplySource antes = SetCmdReplySource(SM_REPLY_TO_CHAT);
     FakeClientCommand(client, "%s", sCmd);
     SetCmdReplySource(antes);
+}
+
+// ─── Menu: cambiar / resetear el SR (usa !setsr y !resetsr) ───
+
+int g_iMenuObjetivo[MAXPLAYERS + 1];   // userid del jugador elegido por cada admin
+
+void MostrarMenuAjuste(int client, bool bReset)
+{
+    Menu menu = new Menu(bReset ? MenuHandler_ElegirReset : MenuHandler_ElegirCambio);
+    menu.SetTitle(bReset ? "Resetear SR de:" : "Cambiar SR de:");
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsValidHuman(i)) continue;
+        char sId[12], sNombre[MAX_NAME_LENGTH], sLinea[MAX_NAME_LENGTH + 16];
+        IntToString(GetClientUserId(i), sId, sizeof(sId));
+        GetClientName(i, sNombre, sizeof(sNombre));
+        Format(sLinea, sizeof(sLinea), "%s (%d)", sNombre, g_iSR[i]);
+        menu.AddItem(sId, sLinea);
+    }
+    menu.ExitBackButton = true;
+    menu.Display(client, 20);
+}
+
+// El jugador elegido, si sigue conectado y con su SR ya cargado (si no, 0)
+int ObjetivoDelMenu(int client)
+{
+    int iOtro = GetClientOfUserId(g_iMenuObjetivo[client]);
+    if (iOtro == 0 || !IsClientInGame(iOtro))
+    {
+        PrintToChat(client, "[SR] Ese jugador ya no esta.");
+        return 0;
+    }
+    if (!g_bLoaded[iOtro])
+    {
+        PrintToChat(client, "[SR] Su SR todavia no carga. Intenta en unos segundos.");
+        return 0;
+    }
+    return iOtro;
+}
+
+public int MenuHandler_ElegirCambio(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sId[12];
+        menu.GetItem(param2, sId, sizeof(sId));
+        g_iMenuObjetivo[param1] = StringToInt(sId);
+        MostrarMenuCantidad(param1);
+    }
+    else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack) Cmd_MenuSR(param1, 0);
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+void MostrarMenuCantidad(int client)
+{
+    int iOtro = ObjetivoDelMenu(client);
+    if (iOtro == 0) return;
+
+    Menu menu = new Menu(MenuHandler_Cantidad);
+    menu.SetTitle("%N : %d SR", iOtro, g_iSR[iOtro]);
+    menu.AddItem("10",  "+10");
+    menu.AddItem("30",  "+30");
+    menu.AddItem("50",  "+50");
+    menu.AddItem("-10", "-10");
+    menu.AddItem("-30", "-30");
+    menu.AddItem("-50", "-50");
+    menu.ExitBackButton = true;
+    menu.Display(client, 20);
+}
+
+public int MenuHandler_Cantidad(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sDelta[8];
+        menu.GetItem(param2, sDelta, sizeof(sDelta));
+        int iOtro = ObjetivoDelMenu(param1);
+        if (iOtro != 0)
+        {
+            int iNuevo = g_iSR[iOtro] + StringToInt(sDelta);
+            if (iNuevo < 0) iNuevo = 0;
+            char sCmd[64];
+            Format(sCmd, sizeof(sCmd), "sm_setsr \"#%d\" %d", g_iMenuObjetivo[param1], iNuevo);
+            MenuEjecutar(param1, sCmd);
+            MostrarMenuCantidad(param1);   // se queda abierto por si hay que sumar mas
+        }
+    }
+    else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack) MostrarMenuAjuste(param1, false);
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+public int MenuHandler_ElegirReset(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sId[12];
+        menu.GetItem(param2, sId, sizeof(sId));
+        g_iMenuObjetivo[param1] = StringToInt(sId);
+        int iOtro = ObjetivoDelMenu(param1);
+        if (iOtro != 0)
+        {
+            // confirmar: borra tambien sus victorias y derrotas
+            Menu m2 = new Menu(MenuHandler_ConfirmarReset);
+            m2.SetTitle("Resetear a %N? (pierde victorias y derrotas)", iOtro);
+            m2.AddItem("no", "No, cancelar");
+            m2.AddItem("si", "Si, resetear");
+            m2.Display(param1, 20);
+        }
+    }
+    else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack) Cmd_MenuSR(param1, 0);
+    else if (action == MenuAction_End) delete menu;
+    return 0;
+}
+
+public int MenuHandler_ConfirmarReset(Menu menu, MenuAction action, int param1, int param2)
+{
+    if (action == MenuAction_Select)
+    {
+        char sOp[4];
+        menu.GetItem(param2, sOp, sizeof(sOp));
+        if (StrEqual(sOp, "si") && ObjetivoDelMenu(param1) != 0)
+        {
+            char sCmd[48];
+            Format(sCmd, sizeof(sCmd), "sm_resetsr \"#%d\"", g_iMenuObjetivo[param1]);
+            MenuEjecutar(param1, sCmd);
+        }
+    }
+    else if (action == MenuAction_End) delete menu;
+    return 0;
 }

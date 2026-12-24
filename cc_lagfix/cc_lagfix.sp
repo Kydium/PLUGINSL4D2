@@ -7,7 +7,7 @@
 #include <builtinvotes>
 #include <custom_fakelag>
 
-#define PLUGIN_VERSION   "1.4.0"
+#define PLUGIN_VERSION   "1.5.0"
 #define TEAM_SURVIVOR    2
 #define TEAM_INFECTED    3
 
@@ -67,7 +67,7 @@ public void OnPluginStart()
 
     RegConsoleCmd("sm_lagfix",  Cmd_Vote, "Abre una votacion para activar o quitar la igualacion de ping entre equipos.");
     RegConsoleCmd("sm_igualar", Cmd_Vote, "Igual que sm_lagfix.");
-    RegConsoleCmd("sm_menulag", Cmd_MenuLag, "Menu del LagFix.");
+    RegAdminCmd("sm_menulag", Cmd_MenuLag, ADMFLAG_GENERIC, "Menu del LagFix (admin).");
     RegAdminCmd("sm_lagfix_force",  Cmd_Force,  ADMFLAG_CONFIG, "Activa o quita la igualacion SIN votacion. Uso: sm_lagfix_force [1|0|on|off] (sin argumento = alternar)");
     RegAdminCmd("sm_lagfix_status", Cmd_Status, ADMFLAG_CONFIG, "Muestra por jugador: ping medido, lag puesto, ping base, objetivo y pareja.");
 

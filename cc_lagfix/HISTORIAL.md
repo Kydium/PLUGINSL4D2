@@ -7,3 +7,4 @@ CC Lag Fix (igualar equipos)
 | v1.2.0 | 2026-12-09 21:34 | [versiones/cc_lagfix_v1.2.0.sp](versiones/cc_lagfix_v1.2.0.sp) |
 | v1.3.0 | 2026-12-24 12:42 | [versiones/cc_lagfix_v1.3.0.sp](versiones/cc_lagfix_v1.3.0.sp) |
 | v1.4.0 | 2026-12-24 12:44 | [versiones/cc_lagfix_v1.4.0.sp](versiones/cc_lagfix_v1.4.0.sp) |
+| v1.5.0 | 2026-12-24 12:47 | [versiones/cc_lagfix_v1.5.0.sp](versiones/cc_lagfix_v1.5.0.sp) |
