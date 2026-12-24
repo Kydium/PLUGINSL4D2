@@ -28,7 +28,8 @@
  *   sm_sr_abandono_pct    50   % de una victoria para el equipo que se quedo
  *   sm_sr_abandono_espera 60   segundos sin nadie para declarar abandono
  *   (v32.2.0: aviso en el chat con cuenta regresiva y, si el mapa se cierra con un
- *    equipo vacio hace 30 s o mas, el abandono se cuenta igual)
+ *    equipo vacio hace 15 s o mas, el abandono se cuenta igual. v32.5.0: si se va el equipo
+ *    que ya no podia remontar en el ultimo capitulo, gana el otro al instante)
  *   sm_sr_min_mitades     1    mitades minimas para contar
  *   sm_sr_motd            1    motd.txt: 1 = abre la pagina de sm_sr_motd_url (diseño completo)
  *                              2 = version liviana desde data/sr_motd_template.html, 0 = no tocar
@@ -50,7 +51,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION  "32.4.0"
+#define PLUGIN_VERSION  "32.5.0"
 
 #define DEFAULT_K_FACTOR    "80"
 #define DEFAULT_ENABLED     "1"
@@ -160,6 +161,7 @@ float  g_fMapaInicio      = 0.0;
 int    g_iFis[2]     = { 0, 1 };      // equipo logico del juego -> equipo real (0 = A, 1 = B)
 int    g_iPtsFis[2];                  // puntos acumulados por cada equipo real
 int    g_iScoreUlt[2];                // marcador del juego (logico) al cierre de la ultima mitad
+int    g_iSinRemontada = -1;          // equipo real que ya no puede remontar (ultimo capitulo), -1 = ninguno
 
 ConVar g_cvCastigoSalida;
 ConVar g_cvAbandonoPct;
@@ -279,13 +281,13 @@ public void OnMapStart()
 public void OnMapEnd()
 {
     // Si el mapa se cierra (cambio de mapa o se apaga el servidor) con un equipo que ya
-    // lleva 30 s o mas sin nadie, el abandono cuenta igual: no se pierde la victoria
+    // lleva 15 s o mas sin nadie, el abandono cuenta igual: no se pierde la victoria
     // porque el host cerro el juego antes de que termine la cuenta regresiva.
     if (g_cvEnabled.BoolValue && !g_bCampaniaCerrada && g_iMitadesTotales >= 1)
     {
         for (int e = 0; e < 2; e++)
         {
-            if (g_iSegVacio[e] >= 30 && g_iSegVacio[1 - e] == 0)
+            if ((g_iSegVacio[e] >= 15 || (g_iSegVacio[e] > 0 && e == g_iSinRemontada)) && g_iSegVacio[1 - e] == 0)
             {
                 int iScores[2];
                 PuntosReales(iScores);
@@ -545,6 +547,7 @@ void ReiniciarCampania(const char[] sMotivo)
     g_iSegVacio[1]     = 0;
     g_iFis[0] = 0;  g_iFis[1] = 1;
     g_iPtsFis[0] = 0;  g_iPtsFis[1] = 0;
+    g_iSinRemontada = -1;
     L4D2_GetVersusCampaignScores(g_iScoreUlt);
 }
 
@@ -672,6 +675,13 @@ public Action Timer_Vigilar(Handle timer)
     {
         if (!bGente[e] && bGente[1 - e] && EquipoTuvoJugadores(e))
         {
+            // el equipo que ya no podia remontar se fue: la partida ya estaba decidida, no se espera
+            if (e == g_iSinRemontada)
+            {
+                LogMessage("[SR] Se fue el equipo %s, que ya no podia remontar: victoria por abandono al instante.", e == 0 ? "A" : "B");
+                g_iSegVacio[e] = g_cvAbandonoEspera.IntValue;
+                continue;
+            }
             if (g_iSegVacio[e] == 0)
                 LogMessage("[SR] Equipo %s sin jugadores. Si nadie vuelve en %d s: victoria por abandono del equipo %s.",
                     e == 0 ? "A" : "B", g_cvAbandonoEspera.IntValue, e == 0 ? "B" : "A");
@@ -2699,8 +2709,11 @@ public int Native_RemontadaImposible(Handle plugin, int numParams)
 
     bool bImposible = (iDeficit > iPotencial);
     if (bImposible)
+    {
+        g_iSinRemontada = g_iFis[e];
         LogMessage("[SR] Remontada imposible para el equipo %s: pierde por %d y puede sumar como maximo %d.",
-            e == 0 ? "A" : "B", iDeficit, iPotencial);
+            g_iFis[e] == 0 ? "A" : "B", iDeficit, iPotencial);
+    }
     return bImposible ? 1 : 0;
 }
 
