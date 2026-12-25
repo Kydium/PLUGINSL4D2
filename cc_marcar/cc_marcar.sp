@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.8.0"
+#define PLUGIN_VERSION "2.9.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -26,6 +26,9 @@
 | Todo se ve a traves de paredes y solo lo ven los supervivientes.
 =========================================================================*/
 
+// Prueba: tubo recto (poste de baranda) en vez del cuchillo. Se elige con cc_marcar_trozo
+#define MODELO_TUBO "models/props_interiors/railing_post.mdl"
+#define LARGO_TUBO  43.5
 #define MAX_TROZOS  24                  // trozos del anillo brillante
 #define PIEZAS_FARO (MAX_TROZOS + 2)    // anillo + 2 brazos de la flecha
 
@@ -53,6 +56,7 @@ ConVar g_cvSonido;
 ConVar g_cvDebug;
 ConVar g_cvTerreno;
 ConVar g_cvFaro;
+ConVar g_cvTrozo;
 
 // El circulo y la flecha que se ven a traves de paredes se arman con trozos: cuchillos
 // (rectos y delgados) invisibles de los que solo brilla el contorno
@@ -115,6 +119,7 @@ public void OnPluginStart()
     g_cvSonido       = CreateConVar("cc_marcar_sonido",         "ui/bigreward.wav", "Sonido al marcar (vacio = sin sonido)", FCVAR_NOTIFY);
     g_cvTerreno      = CreateConVar("cc_marcar_terreno",        "1",      "La marca se acomoda a la superficie: en paredes, rampas y techos el circulo queda pegado a ella (0 = siempre horizontal)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvFaro         = CreateConVar("cc_marcar_faro",           "1",      "En las marcas de ubicacion, un aro brillante fijo que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+    g_cvTrozo        = CreateConVar("cc_marcar_trozo",          "0",      "Piezas del brillo: 0 = cuchillos, 1 = prueba con tubos achicados, 2 = prueba con tubos a tamano real", FCVAR_NOTIFY, true, 0.0, true, 2.0);
     g_cvDebug        = CreateConVar("cc_marcar_debug",          "0",      "Muestra en la consola del jugador la linea de voz recibida (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
     RegConsoleCmd("sm_marcar", Cmd_Marcar, "Marca el objeto o lugar al que apuntas");
@@ -141,6 +146,7 @@ public void OnMapStart()
 {
     g_iBeam = PrecacheModel(MAT_BEAM, true);
     PrecacheModel(MODELO_BRAZO, true);
+    PrecacheModel(MODELO_TUBO, true);
 
     // Las entidades del mapa anterior ya no existen: solo se limpia el estado
     for (int i = 0; i < MAX_MARCAS; i++)
@@ -360,9 +366,11 @@ void CrearAro(int slot)
 
     // Circulo: un trozo cada ~14 unidades, cada uno apuntando al siguiente
     float radio = g_cvRadio.FloatValue;
-    int trozos = RoundToCeil(2.0 * FLOAT_PI * radio / 14.0);
-    if (trozos < 8)
-        trozos = 8;
+    float largo = (g_cvTrozo.IntValue == 2) ? LARGO_TUBO : 14.0;
+    int trozos = RoundToCeil(2.0 * FLOAT_PI * radio / largo);
+    int minimo = (g_cvTrozo.IntValue == 2) ? 5 : 8;
+    if (trozos < minimo)
+        trozos = minimo;
     if (trozos > MAX_TROZOS)
         trozos = MAX_TROZOS;
 
@@ -408,7 +416,17 @@ void CrearPieza(int slot, int i, const float pos[3], const float dir[3])
     GetVectorAngles(dir, ang);
     ang[0] += 90.0;
     int blanco[3] = {255, 255, 255};
-    g_iFaro[slot][i] = CrearGlow(MODELO_BRAZO, pos, ang, blanco);
+    int tipo = g_cvTrozo.IntValue;
+    if (tipo == 0)
+    {
+        g_iFaro[slot][i] = CrearGlow(MODELO_BRAZO, pos, ang, blanco);
+        return;
+    }
+
+    g_iFaro[slot][i] = CrearGlow(MODELO_TUBO, pos, ang, blanco);
+    int ent = EntRefToEntIndex(g_iFaro[slot][i]);
+    if (tipo == 1 && ent != INVALID_ENT_REFERENCE && HasEntProp(ent, Prop_Send, "m_flModelScale"))
+        SetEntPropFloat(ent, Prop_Send, "m_flModelScale", 14.0 / LARGO_TUBO);
 }
 
 int SlotLibre()
