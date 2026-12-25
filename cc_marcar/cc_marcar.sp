@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.10.0"
+#define PLUGIN_VERSION "2.11.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -121,8 +121,8 @@ public void OnPluginStart()
     g_cvSonido       = CreateConVar("cc_marcar_sonido",         "ui/bigreward.wav", "Sonido al marcar (vacio = sin sonido)", FCVAR_NOTIFY);
     g_cvTerreno      = CreateConVar("cc_marcar_terreno",        "1",      "La marca se acomoda a la superficie: en paredes, rampas y techos el circulo queda pegado a ella (0 = siempre horizontal)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvFaro         = CreateConVar("cc_marcar_faro",           "1",      "En las marcas de ubicacion, un aro brillante fijo que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-    g_cvTrozo        = CreateConVar("cc_marcar_trozo",          "0",      "Piezas del brillo: 0 = cuchillos, 1 = prueba con tubos achicados, 2 = prueba con tubos a tamano real", FCVAR_NOTIFY, true, 0.0, true, 2.0);
-    g_cvTuboGrosor   = CreateConVar("cc_marcar_tubo_grosor",    "2.2",    "Grosor de los tubos achicados (cc_marcar_trozo 1); tambien los alarga", FCVAR_NOTIFY, true, 1.0, true, 4.0);
+    g_cvTrozo        = CreateConVar("cc_marcar_trozo",          "1",      "Piezas del brillo: 0 = cuchillos, 1 = tubos achicados, 2 = prueba con tubos a tamano real", FCVAR_NOTIFY, true, 0.0, true, 2.0);
+    g_cvTuboGrosor   = CreateConVar("cc_marcar_tubo_grosor",    "1.0",    "Grosor de los tubos achicados (cc_marcar_trozo 1); tambien los alarga", FCVAR_NOTIFY, true, 1.0, true, 4.0);
     g_cvDebug        = CreateConVar("cc_marcar_debug",          "0",      "Muestra en la consola del jugador la linea de voz recibida (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
     RegConsoleCmd("sm_marcar", Cmd_Marcar, "Marca el objeto o lugar al que apuntas");
