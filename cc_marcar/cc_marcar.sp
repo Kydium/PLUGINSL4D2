@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.9.0"
+#define PLUGIN_VERSION "2.10.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -29,6 +29,7 @@
 // Prueba: tubo recto (poste de baranda) en vez del cuchillo. Se elige con cc_marcar_trozo
 #define MODELO_TUBO "models/props_interiors/railing_post.mdl"
 #define LARGO_TUBO  43.5
+#define ANCHO_TUBO  4.0
 #define MAX_TROZOS  24                  // trozos del anillo brillante
 #define PIEZAS_FARO (MAX_TROZOS + 2)    // anillo + 2 brazos de la flecha
 
@@ -57,6 +58,7 @@ ConVar g_cvDebug;
 ConVar g_cvTerreno;
 ConVar g_cvFaro;
 ConVar g_cvTrozo;
+ConVar g_cvTuboGrosor;
 
 // El circulo y la flecha que se ven a traves de paredes se arman con trozos: cuchillos
 // (rectos y delgados) invisibles de los que solo brilla el contorno
@@ -120,6 +122,7 @@ public void OnPluginStart()
     g_cvTerreno      = CreateConVar("cc_marcar_terreno",        "1",      "La marca se acomoda a la superficie: en paredes, rampas y techos el circulo queda pegado a ella (0 = siempre horizontal)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvFaro         = CreateConVar("cc_marcar_faro",           "1",      "En las marcas de ubicacion, un aro brillante fijo que se ve a traves de paredes (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     g_cvTrozo        = CreateConVar("cc_marcar_trozo",          "0",      "Piezas del brillo: 0 = cuchillos, 1 = prueba con tubos achicados, 2 = prueba con tubos a tamano real", FCVAR_NOTIFY, true, 0.0, true, 2.0);
+    g_cvTuboGrosor   = CreateConVar("cc_marcar_tubo_grosor",    "2.2",    "Grosor de los tubos achicados (cc_marcar_trozo 1); tambien los alarga", FCVAR_NOTIFY, true, 1.0, true, 4.0);
     g_cvDebug        = CreateConVar("cc_marcar_debug",          "0",      "Muestra en la consola del jugador la linea de voz recibida (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
     RegConsoleCmd("sm_marcar", Cmd_Marcar, "Marca el objeto o lugar al que apuntas");
@@ -386,6 +389,16 @@ void CrearAro(int slot)
             p2[k] = centro[k] + (u[k] * Cosine(b) + v[k] * Sine(b)) * radio;
         }
         SubtractVectors(p2, p1, dir);
+
+        // Tubo mas largo que su tramo: se centra para que no sobresalga solo de un lado
+        if (g_cvTrozo.IntValue == 1)
+        {
+            float sobra = (LargoTuboChico() - GetVectorLength(dir)) / 2.0;
+            float paso1[3];
+            NormalizeVector(dir, paso1);
+            for (int k = 0; k < 3; k++)
+                p1[k] -= paso1[k] * sobra;
+        }
         CrearPieza(slot, s, p1, dir);
     }
 
@@ -409,6 +422,12 @@ void CrearAro(int slot)
     }
 }
 
+// Largo que queda el tubo al achicarlo hasta el grosor elegido
+float LargoTuboChico()
+{
+    return LARGO_TUBO * g_cvTuboGrosor.FloatValue / ANCHO_TUBO;
+}
+
 // Un trozo: empieza en "pos" y su largo sigue la direccion "dir"
 void CrearPieza(int slot, int i, const float pos[3], const float dir[3])
 {
@@ -426,7 +445,7 @@ void CrearPieza(int slot, int i, const float pos[3], const float dir[3])
     g_iFaro[slot][i] = CrearGlow(MODELO_TUBO, pos, ang, blanco);
     int ent = EntRefToEntIndex(g_iFaro[slot][i]);
     if (tipo == 1 && ent != INVALID_ENT_REFERENCE && HasEntProp(ent, Prop_Send, "m_flModelScale"))
-        SetEntPropFloat(ent, Prop_Send, "m_flModelScale", 14.0 / LARGO_TUBO);
+        SetEntPropFloat(ent, Prop_Send, "m_flModelScale", g_cvTuboGrosor.FloatValue / ANCHO_TUBO);
 }
 
 int SlotLibre()
@@ -735,6 +754,8 @@ void DibujarFlecha(int slot, int client, float rebote)
     {
         tam = 11.0;      // mismo largo que los trozos brillantes
         rebote = 0.0;    // quieta, para que coincidan
+        if (g_cvTrozo.IntValue == 1)
+            tam = LargoTuboChico() / 1.28;
     }
     float grosor = g_cvFlechaAncho.FloatValue;
     int blanco[4] = {255, 255, 255, 255};
