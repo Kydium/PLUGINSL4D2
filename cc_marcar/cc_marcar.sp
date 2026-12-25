@@ -5,7 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "2.7.0"
+#define PLUGIN_VERSION "2.8.0"
 
 #define TEAM_SUPER   2
 #define MAX_MARCAS   32
@@ -26,13 +26,14 @@
 | Todo se ve a traves de paredes y solo lo ven los supervivientes.
 =========================================================================*/
 
-#define PIEZAS_FARO 5   // 1 aro + 4 brazos
+#define MAX_TROZOS  24                  // trozos del anillo brillante
+#define PIEZAS_FARO (MAX_TROZOS + 2)    // anillo + 2 brazos de la flecha
 
 int g_iBeam;
 
 int  g_iFaro[MAX_MARCAS][PIEZAS_FARO];          // referencias de las piezas brillantes
-int  g_iSlotDeFaro[2049];                       // a que marca pertenece cada pieza
-bool g_bTapado[MAXPLAYERS + 1][MAX_MARCAS];     // el jugador tiene algo entre el y la marca
+int  g_iDueno[MAX_MARCAS];                      // quien puso la marca
+int  g_iCreador;                                // jugador que esta marcando ahora
 
 ConVar g_cvAlcance;
 ConVar g_cvDuracion;
@@ -53,11 +54,8 @@ ConVar g_cvDebug;
 ConVar g_cvTerreno;
 ConVar g_cvFaro;
 
-// Aro salvavidas del juego (plano, radio 17): invisible, solo brilla su contorno, que se ve
-// a traves de paredes. Queda fijo en el lugar marcado.
-#define MODELO_FARO "models/props_urban/life_ring001.mdl"
-#define RADIO_MODELO_FARO 17.0
-// La flecha brillante se arma con cuchillos (rectos y delgados): dos "v" cruzadas
+// El circulo y la flecha que se ven a traves de paredes se arman con trozos: cuchillos
+// (rectos y delgados) invisibles de los que solo brilla el contorno
 #define MODELO_BRAZO "models/w_models/weapons/w_knife_t.mdl"
 
 #define SEGMENTOS_CIRCULO 32   // trozos del circulo cuando va en pared/rampa/techo
@@ -142,7 +140,6 @@ public void OnPluginEnd()
 public void OnMapStart()
 {
     g_iBeam = PrecacheModel(MAT_BEAM, true);
-    PrecacheModel(MODELO_FARO, true);
     PrecacheModel(MODELO_BRAZO, true);
 
     // Las entidades del mapa anterior ya no existen: solo se limpia el estado
@@ -263,6 +260,7 @@ void IntentarMarcar(int client)
     }
     NormalizeVector(vNormal, vNormal);
 
+    g_iCreador = client;
     CrearMarca(vEnd, vNormal, entidad);
 
     // Consumir carga
@@ -338,80 +336,79 @@ void CrearMarca(const float pos[3], const float normal[3], int entidad)
     SonidoMarca();
 }
 
-// Aro y flecha brillantes en el lugar exacto de la marca. Cada jugador los recibe solo
-// cuando algo le tapa la marca; si la ve directo, ve las lineas de siempre.
+// Circulo y flecha brillantes, armados por trozos en el mismo sitio que las lineas.
+// Cada jugador tiene solo uno a la vez, para no llenar el servidor de entidades.
 void CrearAro(int slot)
 {
-    float n[3], p[3], punta[3], ang[3];
+    g_iDueno[slot] = g_iCreador;
+    for (int i = 0; i < MAX_MARCAS; i++)
+    {
+        if (i == slot || g_iDueno[i] != g_iCreador)
+            continue;
+        for (int k = 0; k < PIEZAS_FARO; k++)
+        {
+            QuitarEntidad(g_iFaro[i][k]);
+            g_iFaro[i][k] = -1;
+        }
+    }
+
+    float n[3], u[3], v[3], centro[3];
     n = g_Marcas[slot].normal;
     for (int k = 0; k < 3; k++)
-    {
-        p[k]     = g_Marcas[slot].pos[k] + n[k] * 2.0;
-        punta[k] = g_Marcas[slot].pos[k] + n[k] * g_cvFlechaAltura.FloatValue;
-    }
-
-    GetVectorAngles(n, ang);
-    ang[0] += 90.0;     // el "arriba" del modelo queda siguiendo la superficie
-    CrearPieza(slot, 0, MODELO_FARO, p, ang);
-
-    int ent = EntRefToEntIndex(g_iFaro[slot][0]);
-    if (ent != INVALID_ENT_REFERENCE && HasEntProp(ent, Prop_Send, "m_flModelScale"))
-        SetEntPropFloat(ent, Prop_Send, "m_flModelScale", g_cvRadio.FloatValue / RADIO_MODELO_FARO);
-
-    float u[3], v[3], lado[3], brazo[3];
+        centro[k] = g_Marcas[slot].pos[k] + n[k] * 2.0;
     EjesDelPlano(n, u, v);
-    for (int b = 0; b < 4; b++)
-    {
-        if (b < 2)
-            lado = u;
-        else
-            lado = v;
-        float signo = (b % 2 == 0) ? 1.0 : -1.0;
-        for (int k = 0; k < 3; k++)
-            brazo[k] = lado[k] * signo * 0.6 + n[k] * 0.8;
 
-        GetVectorAngles(brazo, ang);
-        ang[0] += 90.0;   // el largo del cuchillo sigue la direccion del brazo
-        CrearPieza(slot, b + 1, MODELO_BRAZO, punta, ang);
+    // Circulo: un trozo cada ~14 unidades, cada uno apuntando al siguiente
+    float radio = g_cvRadio.FloatValue;
+    int trozos = RoundToCeil(2.0 * FLOAT_PI * radio / 14.0);
+    if (trozos < 8)
+        trozos = 8;
+    if (trozos > MAX_TROZOS)
+        trozos = MAX_TROZOS;
+
+    float paso = 2.0 * FLOAT_PI / float(trozos);
+    float p1[3], p2[3], dir[3];
+    for (int s = 0; s < trozos; s++)
+    {
+        float a = paso * float(s);
+        float b = paso * float(s + 1);
+        for (int k = 0; k < 3; k++)
+        {
+            p1[k] = centro[k] + (u[k] * Cosine(a) + v[k] * Sine(a)) * radio;
+            p2[k] = centro[k] + (u[k] * Cosine(b) + v[k] * Sine(b)) * radio;
+        }
+        SubtractVectors(p2, p1, dir);
+        CrearPieza(slot, s, p1, dir);
+    }
+
+    // Flecha: una "v" de frente a quien marco
+    float ojo[3], mira[3], der[3], punta[3];
+    GetClientEyePosition(g_iCreador, ojo);
+    SubtractVectors(g_Marcas[slot].pos, ojo, mira);
+    GetVectorCrossProduct(n, mira, der);
+    if (GetVectorLength(der) < 0.01)
+        der = u;
+    NormalizeVector(der, der);
+
+    for (int k = 0; k < 3; k++)
+        punta[k] = g_Marcas[slot].pos[k] + n[k] * g_cvFlechaAltura.FloatValue;
+    for (int b = 0; b < 2; b++)
+    {
+        float signo = (b == 0) ? 1.0 : -1.0;
+        for (int k = 0; k < 3; k++)
+            dir[k] = der[k] * signo * 0.78 + n[k] * 0.625;
+        CrearPieza(slot, MAX_TROZOS + b, punta, dir);
     }
 }
 
-void CrearPieza(int slot, int i, const char[] modelo, const float pos[3], const float ang[3])
+// Un trozo: empieza en "pos" y su largo sigue la direccion "dir"
+void CrearPieza(int slot, int i, const float pos[3], const float dir[3])
 {
+    float ang[3];
+    GetVectorAngles(dir, ang);
+    ang[0] += 90.0;
     int blanco[3] = {255, 255, 255};
-    g_iFaro[slot][i] = CrearGlow(modelo, pos, ang, blanco);
-
-    int ent = EntRefToEntIndex(g_iFaro[slot][i]);
-    if (ent == INVALID_ENT_REFERENCE)
-        return;
-
-    g_iSlotDeFaro[ent] = slot;
-    SDKUnhook(ent, SDKHook_SetTransmit, Hook_GlowTransmit);
-    SDKHook(ent, SDKHook_SetTransmit, Hook_FaroTransmit);
-}
-
-public Action Hook_FaroTransmit(int entity, int client)
-{
-    if (IsClientInGame(client) && GetClientTeam(client) == TEAM_SUPER
-        && g_bTapado[client][g_iSlotDeFaro[entity]])
-        return Plugin_Continue;
-    return Plugin_Handled;
-}
-
-bool MarcaTapada(int client, int slot)
-{
-    float ojo[3], meta[3], choque[3];
-    GetClientEyePosition(client, ojo);
-    for (int k = 0; k < 3; k++)
-        meta[k] = g_Marcas[slot].pos[k] + g_Marcas[slot].normal[k] * 4.0;
-
-    Handle tr = TR_TraceRayFilterEx(ojo, meta, MASK_VISIBLE, RayType_EndPoint, FiltroTrace, client);
-    bool tapado = TR_DidHit(tr);
-    TR_GetEndPosition(choque, tr);
-    delete tr;
-
-    // Un roce a menos de 8 unidades de la marca no cuenta como tapada
-    return tapado && GetVectorDistance(ojo, choque) < GetVectorDistance(ojo, meta) - 8.0;
+    g_iFaro[slot][i] = CrearGlow(MODELO_BRAZO, pos, ang, blanco);
 }
 
 int SlotLibre()
@@ -716,6 +713,11 @@ void DibujarFlecha(int slot, int client, float rebote)
     NormalizeVector(der, der);
 
     float tam    = g_cvFlechaTam.FloatValue;
+    if (g_cvFaro.BoolValue)
+    {
+        tam = 11.0;      // mismo largo que los trozos brillantes
+        rebote = 0.0;    // quieta, para que coincidan
+    }
     float grosor = g_cvFlechaAncho.FloatValue;
     int blanco[4] = {255, 255, 255, 255};
 
@@ -808,9 +810,7 @@ public Action Timer_Flecha(Handle timer)
         {
             if (IsClientInGame(c) && !IsFakeClient(c) && GetClientTeam(c) == TEAM_SUPER)
             {
-                g_bTapado[c][i] = MarcaTapada(c, i);
-                if (!g_bTapado[c][i])
-                    DibujarFlecha(i, c, rebote);
+                DibujarFlecha(i, c, rebote);
             }
         }
     }
@@ -832,8 +832,7 @@ void ResetMarca(int i)
     g_Marcas[i].fuente = -1;
     for (int k = 0; k < PIEZAS_FARO; k++)
         g_iFaro[i][k] = -1;
-    for (int c = 1; c <= MaxClients; c++)
-        g_bTapado[c][i] = false;
+    g_iDueno[i] = 0;
     for (int k = 0; k < MAX_EXTRA; k++)
     {
         g_Marcas[i].extras[k]      = -1;
